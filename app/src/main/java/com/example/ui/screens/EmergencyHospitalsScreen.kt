@@ -8,8 +8,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
@@ -26,19 +24,21 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import com.example.data.HealthDataManager
 import com.example.data.HealthcareFacility
+import com.example.data.formatDistanceLabel
 import com.example.ui.components.AccessibilityDialog
 import com.example.ui.components.AccessibilityTopBarAction
-import com.example.ui.theme.status_due_amber
-import com.example.ui.theme.status_due_bg
-import com.example.ui.theme.status_taken_bg
-import com.example.ui.theme.status_taken_green
+import com.example.ui.theme.*
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun EmergencyHospitalsScreen(navController: NavController) {
+    val scope = rememberCoroutineScope()
     val facilities by HealthDataManager.facilities.collectAsStateWithLifecycle()
     val activeReservation by HealthDataManager.activeEmergencyReservation.collectAsStateWithLifecycle()
     val profile by HealthDataManager.userProfile.collectAsStateWithLifecycle()
+    val locationName by HealthDataManager.locationName.collectAsStateWithLifecycle()
+    val isRefreshingNearby by HealthDataManager.isLoadingNearbyHospitals.collectAsStateWithLifecycle()
     val context = LocalContext.current
 
     var showAccessibilityDialog by remember { mutableStateOf(false) }
@@ -46,9 +46,21 @@ fun EmergencyHospitalsScreen(navController: NavController) {
     var selectedFilter by remember { mutableStateOf("All Nearby") }
     var searchQuery by remember { mutableStateOf("") }
 
-    val filterOptions = listOf("All Nearby", "ICU Beds Available", "ER Beds Available", "Trauma Level 1", "Government", "Private")
+    LaunchedEffect(Unit) {
+        if (com.example.location.NearbyHospitalFinder.hasLocationPermission(context)) {
+            HealthDataManager.refreshLocationAndNearbyHospitals(context)
+        }
+    }
 
-    val emergencyFacilities = facilities.filter { fac ->
+    val filterOptions = listOf("All Nearby", "Govt / Public", "Private", "ICU Beds Available", "ER Beds Available", "Trauma Level 1")
+
+    val updatedFacilities = facilities.map { fac ->
+        val dynamicDist = HealthDataManager.getDistanceKm(fac.latitude, fac.longitude)
+        val travelMins = (dynamicDist * 2.5).toInt().coerceAtLeast(2)
+        fac.copy(distanceKm = dynamicDist, travelTimeMinutes = travelMins)
+    }
+
+    val emergencyFacilities = updatedFacilities.filter { fac ->
         val matchesSearch = searchQuery.isBlank() ||
             fac.name.contains(searchQuery, ignoreCase = true) ||
             fac.type.contains(searchQuery, ignoreCase = true) ||
@@ -56,16 +68,16 @@ fun EmergencyHospitalsScreen(navController: NavController) {
             fac.departments.any { it.contains(searchQuery, ignoreCase = true) }
 
         val matchesFilter = when (selectedFilter) {
-            "ICU Beds Available" -> fac.icuBedsAvailable > 0
-            "ER Beds Available" -> fac.emergencyBedsAvailable > 0
+            "ICU Beds Available" -> fac.hasIllustrativeBedTelemetry && fac.icuBedsAvailable > 0
+            "ER Beds Available" -> fac.hasIllustrativeBedTelemetry && fac.emergencyBedsAvailable > 0
             "Trauma Level 1" -> fac.traumaLevel.contains("Level 1", ignoreCase = true)
-            "Government" -> fac.type.contains("Government", ignoreCase = true)
-            "Private" -> fac.type.contains("Private", ignoreCase = true)
+            "Govt / Public" -> fac.isPublicGovernment
+            "Private" -> !fac.isPublicGovernment
             else -> true
         }
 
         matchesSearch && matchesFilter
-    }.sortedWith(compareBy({ !it.isRecommendedEmergency }, { it.distanceKm }))
+    }.sortedBy { it.distanceKm }
 
     if (showAccessibilityDialog) {
         AccessibilityDialog(onDismissRequest = { showAccessibilityDialog = false })
@@ -85,6 +97,7 @@ fun EmergencyHospitalsScreen(navController: NavController) {
     }
 
     Scaffold(
+        containerColor = MedPathMintLight,
         topBar = {
             TopAppBar(
                 title = {
@@ -99,7 +112,7 @@ fun EmergencyHospitalsScreen(navController: NavController) {
                             Spacer(modifier = Modifier.width(6.dp))
                             Text("Emergency Hospitals & Beds", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
                         }
-                        Text("Live Bed & Slot Availability", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("Nearest ER & Trauma Centers", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 },
                 navigationIcon = {
@@ -113,7 +126,8 @@ fun EmergencyHospitalsScreen(navController: NavController) {
                     AccessibilityTopBarAction(
                         onOpenDialog = { showAccessibilityDialog = true }
                     )
-                }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.White)
             )
         }
     ) { padding ->
@@ -129,7 +143,7 @@ fun EmergencyHospitalsScreen(navController: NavController) {
             item {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(18.dp),
+                    shape = ShapeCardLarge,
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
                     border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.error)
                 ) {
@@ -141,12 +155,12 @@ fun EmergencyHospitalsScreen(navController: NavController) {
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                                 Surface(
-                                    shape = CircleShape,
+                                    shape = ShapeIconBox,
                                     color = MaterialTheme.colorScheme.error,
-                                    modifier = Modifier.size(40.dp)
+                                    modifier = Modifier.size(36.dp)
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {
-                                        Icon(Icons.Default.Emergency, contentDescription = null, tint = Color.White, modifier = Modifier.size(24.dp))
+                                        Icon(Icons.Default.Emergency, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
                                     }
                                 }
                                 Spacer(modifier = Modifier.width(12.dp))
@@ -161,7 +175,7 @@ fun EmergencyHospitalsScreen(navController: NavController) {
                                     val dialIntent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:108"))
                                     context.startActivity(dialIntent)
                                 },
-                                shape = RoundedCornerShape(10.dp),
+                                shape = ShapeButton,
                                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
                             ) {
                                 Icon(Icons.Default.Phone, contentDescription = null, modifier = Modifier.size(16.dp), tint = Color.White)
@@ -176,7 +190,7 @@ fun EmergencyHospitalsScreen(navController: NavController) {
 
                         // Fast Emergency Patient Medical Summary (Essential clinical data for EMTs/ER)
                         Surface(
-                            shape = RoundedCornerShape(10.dp),
+                            shape = ShapeCard,
                             color = MaterialTheme.colorScheme.surface.copy(alpha = 0.9f)
                         ) {
                             Column(modifier = Modifier.padding(10.dp)) {
@@ -193,13 +207,13 @@ fun EmergencyHospitalsScreen(navController: NavController) {
                                     fontWeight = FontWeight.SemiBold
                                 )
                                 Text(
-                                    text = "⚠️ Known Allergies: ${if (profile.allergies.isNotEmpty()) profile.allergies.joinToString(", ") else "None recorded"}",
+                                    text = "Known Allergies: ${if (profile.allergies.isNotEmpty()) profile.allergies.joinToString(", ") else "None recorded"}",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.error,
                                     fontWeight = FontWeight.Bold
                                 )
                                 Text(
-                                    text = "• Chronic: Type 2 Diabetes • Emergency Contact: ${profile.emergencyContactName} (${profile.emergencyContactPhone})",
+                                    text = "- Conditions: ${profile.chronicConditions.ifEmpty { listOf("None") }.joinToString(", ")} • Emergency: ${profile.emergencyContactName} (${profile.emergencyContactPhone})",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -214,9 +228,9 @@ fun EmergencyHospitalsScreen(navController: NavController) {
                 item {
                     Card(
                         modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(18.dp),
+                        shape = ShapeCardLarge,
                         colors = CardDefaults.cardColors(containerColor = status_taken_bg),
-                        border = BorderStroke(2.dp, status_taken_green)
+                        border = BorderStroke(1.5.dp, status_taken_green)
                     ) {
                         Column(modifier = Modifier.padding(16.dp)) {
                             Row(
@@ -230,7 +244,7 @@ fun EmergencyHospitalsScreen(navController: NavController) {
                                     Text("EMERGENCY BED RESERVED", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = status_taken_green)
                                 }
                                 Surface(
-                                    shape = RoundedCornerShape(6.dp),
+                                    shape = ShapeBadge,
                                     color = status_taken_green
                                 ) {
                                     Text("HELD FOR 45 MIN", modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp), style = MaterialTheme.typography.labelSmall, color = Color.White, fontWeight = FontWeight.Bold)
@@ -251,22 +265,22 @@ fun EmergencyHospitalsScreen(navController: NavController) {
                                         val mapIntent = Intent(Intent.ACTION_VIEW, gmmIntentUri)
                                         context.startActivity(mapIntent)
                                     },
-                                    modifier = Modifier.weight(1f),
-                                    shape = RoundedCornerShape(10.dp)
+                                    modifier = Modifier.weight(1f).height(44.dp),
+                                    shape = ShapeButton
                                 ) {
                                     Icon(Icons.Default.Directions, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(modifier = Modifier.width(4.dp))
-                                    Text("Directions")
+                                    Text("Directions", maxLines = 1)
                                 }
 
                                 OutlinedButton(
                                     onClick = { HealthDataManager.cancelEmergencyReservation() },
-                                    modifier = Modifier.weight(1f),
-                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier.weight(1f).height(44.dp),
+                                    shape = ShapeButton,
                                     colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
                                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.error)
                                 ) {
-                                    Text("Cancel Alert")
+                                    Text("Cancel", maxLines = 1)
                                 }
                             }
                         }
@@ -289,7 +303,11 @@ fun EmergencyHospitalsScreen(navController: NavController) {
                         }
                     },
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp),
+                    shape = ShapeInput,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = Color.White,
+                        unfocusedContainerColor = Color.White
+                    ),
                     singleLine = true
                 )
             }
@@ -307,15 +325,31 @@ fun EmergencyHospitalsScreen(navController: NavController) {
                 }
             }
 
-            // Recommended Hospitals Section Header
+            // Recommended Hospitals Section Header with Location & Live Refresh
             item {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Nearby Emergency Facilities (${emergencyFacilities.size})", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    Text("Live Updated", style = MaterialTheme.typography.labelSmall, color = status_taken_green, fontWeight = FontWeight.Bold)
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Nearby Emergency Facilities (${emergencyFacilities.size})", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Text(locationName, style = MaterialTheme.typography.bodySmall, color = MedPathTextSecondary)
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            scope.launch {
+                                HealthDataManager.refreshLocationAndNearbyHospitals(context)
+                            }
+                        },
+                        enabled = !isRefreshingNearby,
+                        shape = ShapeButton,
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                    ) {
+                        Icon(Icons.Default.MyLocation, contentDescription = null, modifier = Modifier.size(14.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(if (isRefreshingNearby) "Locating..." else "Refresh GPS", style = MaterialTheme.typography.labelSmall)
+                    }
                 }
             }
 
@@ -342,7 +376,7 @@ fun EmergencyFacilityCard(
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
+        shape = ShapeCardLarge,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         border = BorderStroke(
             if (facility.isRecommendedEmergency) 2.dp else 1.dp,
@@ -350,7 +384,6 @@ fun EmergencyFacilityCard(
         )
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
-            // Header: Name, Distance, Recommended Badge
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -359,12 +392,12 @@ fun EmergencyFacilityCard(
                 Column(modifier = Modifier.weight(1f)) {
                     if (facility.isRecommendedEmergency) {
                         Surface(
-                            shape = RoundedCornerShape(6.dp),
+                            shape = ShapeTag,
                             color = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.padding(bottom = 4.dp)
                         ) {
                             Text(
-                                text = "★ TOP EMERGENCY RECOMMENDATION",
+                                text = "NEAREST EMERGENCY CARE",
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Bold,
@@ -386,14 +419,14 @@ fun EmergencyFacilityCard(
                 }
 
                 Surface(
-                    shape = RoundedCornerShape(10.dp),
+                    shape = ShapeCard,
                     color = MaterialTheme.colorScheme.primaryContainer
                 ) {
                     Column(
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        Text("${facility.distanceKm} km", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                        Text(formatDistanceLabel(facility.distanceKm), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                         Text("~${facility.travelTimeMinutes} mins", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
                     }
                 }
@@ -401,102 +434,129 @@ fun EmergencyFacilityCard(
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            // Live Bed Availability Dashboard Box
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-            ) {
-                Column(modifier = Modifier.padding(12.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("LIVE BED AVAILABILITY", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(status_taken_green))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("Real-time telemetry", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (facility.hasIllustrativeBedTelemetry) {
+                Surface(
+                    shape = ShapeCard,
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                ) {
+                    Column(modifier = Modifier.padding(12.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("ESTIMATED BED CAPACITY", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Box(modifier = Modifier.size(8.dp).clip(ShapeTag).background(status_taken_green))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("Directory", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            BedMetricPill(
+                                modifier = Modifier.weight(1f),
+                                label = "ICU Beds",
+                                available = facility.icuBedsAvailable,
+                                total = facility.icuBedsTotal,
+                                isCritical = facility.icuBedsAvailable == 0
+                            )
+                            BedMetricPill(
+                                modifier = Modifier.weight(1f),
+                                label = "ER Acute Beds",
+                                available = facility.emergencyBedsAvailable,
+                                total = facility.emergencyBedsTotal,
+                                isCritical = facility.emergencyBedsAvailable == 0
+                            )
+                            BedMetricPill(
+                                modifier = Modifier.weight(1f),
+                                label = "General Beds",
+                                available = facility.generalBedsAvailable,
+                                total = facility.generalBedsTotal,
+                                isCritical = false
+                            )
                         }
                     }
+                }
 
-                    Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(12.dp))
 
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        BedMetricPill(
-                            modifier = Modifier.weight(1f),
-                            label = "ICU Beds",
-                            available = facility.icuBedsAvailable,
-                            total = facility.icuBedsTotal,
-                            isCritical = facility.icuBedsAvailable == 0
-                        )
-                        BedMetricPill(
-                            modifier = Modifier.weight(1f),
-                            label = "ER Acute Beds",
-                            available = facility.emergencyBedsAvailable,
-                            total = facility.emergencyBedsTotal,
-                            isCritical = facility.emergencyBedsAvailable == 0
-                        )
-                        BedMetricPill(
-                            modifier = Modifier.weight(1f),
-                            label = "General Beds",
-                            available = facility.generalBedsAvailable,
-                            total = facility.generalBedsTotal,
-                            isCritical = false
-                        )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.Timer, contentDescription = null, modifier = Modifier.size(16.dp), tint = status_due_amber)
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "Est. ER Wait: ~${facility.erWaitTimeMinutes} mins",
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(4.dp))
+
+                Row(verticalAlignment = Alignment.Top) {
+                    Icon(Icons.Default.FlashOn, contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "Open Slots: ${facility.availableEmergencySlots.joinToString(" • ")}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            } else {
+                Surface(
+                    shape = ShapeCard,
+                    color = MedPathMintLight,
+                    border = BorderStroke(1.dp, MedPathBorder)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Default.Info, contentDescription = null, tint = MedPathPrimary, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Column {
+                            Text(
+                                text = if (facility.isPublicGovernment) "PUBLIC / GOVT HOSPITAL (LIVE NEARBY)" else "PRIVATE HOSPITAL (LIVE NEARBY)",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MedPathPrimary
+                            )
+                            Text(
+                                text = "${facility.address}. Call ER desk directly to confirm live ICU or acute bed availability.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MedPathTextSecondary
+                            )
+                        }
                     }
                 }
-            }
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            // ER Wait Time & Available Emergency Slots
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.Timer, contentDescription = null, modifier = Modifier.size(16.dp), tint = status_due_amber)
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    text = "ER Wait Time: ~${facility.erWaitTimeMinutes} mins (Immediate Triage)",
-                    style = MaterialTheme.typography.bodySmall,
-                    fontWeight = FontWeight.SemiBold
-                )
-            }
-
-            Spacer(modifier = Modifier.height(4.dp))
-
-            Row(verticalAlignment = Alignment.Top) {
-                Icon(Icons.Default.FlashOn, contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    text = "Open Slots: ${facility.availableEmergencySlots.joinToString(" • ")}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
             }
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            // Action Buttons: Call ER & Reserve Bed / Alert ER
+            // Action Buttons: Call ER & Pre-Alert ER
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedButton(
                     onClick = onCallClick,
-                    modifier = Modifier.weight(1f).height(48.dp),
-                    shape = RoundedCornerShape(10.dp)
+                    modifier = Modifier.weight(1f).height(46.dp),
+                    shape = ShapeButton
                 ) {
                     Icon(Icons.Default.Phone, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Call ER", fontWeight = FontWeight.Bold)
+                    Text("Call ER", fontWeight = FontWeight.Bold, maxLines = 1)
                 }
 
                 Button(
                     onClick = onReserveClick,
-                    modifier = Modifier.weight(1.3f).height(48.dp),
-                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.weight(1.2f).height(46.dp),
+                    shape = ShapeButton,
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
                 ) {
                     Icon(Icons.Default.NotificationsActive, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Hold Bed & Alert ER", fontWeight = FontWeight.Bold)
+                    Text("Pre-Alert ER", fontWeight = FontWeight.Bold, maxLines = 1)
                 }
             }
         }
@@ -519,7 +579,7 @@ fun BedMetricPill(
 
     Surface(
         modifier = modifier,
-        shape = RoundedCornerShape(8.dp),
+        shape = ShapeCard,
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, statusColor.copy(alpha = 0.5f))
     ) {
@@ -565,11 +625,12 @@ fun ReserveEmergencyBedDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        shape = ShapeDialog,
         title = {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Default.Emergency, contentDescription = null, tint = MaterialTheme.colorScheme.error)
                 Spacer(modifier = Modifier.width(8.dp))
-                Text("Reserve Emergency Bed & Alert ER", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
+                Text("Pre-Alert Emergency Room", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
             }
         },
         text = {
@@ -606,7 +667,7 @@ fun ReserveEmergencyBedDialog(
                     value = chiefComplaint,
                     onValueChange = { chiefComplaint = it },
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(10.dp)
+                    shape = ShapeInput
                 )
 
                 // Quick suggestions
@@ -621,7 +682,7 @@ fun ReserveEmergencyBedDialog(
 
                 // Alert summary note
                 Surface(
-                    shape = RoundedCornerShape(8.dp),
+                    shape = ShapeCard,
                     color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.5f),
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -644,6 +705,7 @@ fun ReserveEmergencyBedDialog(
         confirmButton = {
             Button(
                 onClick = { onConfirm(selectedBedType, chiefComplaint) },
+                shape = ShapeButton,
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
                 modifier = Modifier.height(48.dp)
             ) {
@@ -651,7 +713,7 @@ fun ReserveEmergencyBedDialog(
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss, modifier = Modifier.height(48.dp)) {
+            TextButton(onClick = onDismiss, shape = ShapeButton, modifier = Modifier.height(48.dp)) {
                 Text("Cancel")
             }
         }

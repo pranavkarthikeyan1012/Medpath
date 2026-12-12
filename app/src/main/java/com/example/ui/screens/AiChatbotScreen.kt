@@ -1,7 +1,6 @@
 package com.example.ui.screens
 
 import android.app.Activity
-import android.content.Intent
 import android.speech.RecognizerIntent
 import android.speech.tts.TextToSpeech
 import android.widget.Toast
@@ -14,29 +13,32 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
+import com.example.ai.AndroidSpeechToTextProvider
+import com.example.ai.AndroidTextToSpeechProvider
 import com.example.ai.GeminiSymptomCheckerService
 import com.example.data.ChatMessage
 import com.example.data.HealthDataManager
 import com.example.ui.components.AccessibilityDialog
 import com.example.ui.components.AccessibilityTopBarAction
-import com.example.ui.theme.status_taken_bg
-import com.example.ui.theme.status_taken_green
+import com.example.ui.components.DemoDataBadge
+import com.example.ui.theme.*
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.*
@@ -49,24 +51,27 @@ fun AiChatbotScreen(navController: NavController) {
     val chatMessages by HealthDataManager.chatMessages.collectAsStateWithLifecycle()
     val userProfile by HealthDataManager.userProfile.collectAsStateWithLifecycle()
     val medications by HealthDataManager.medications.collectAsStateWithLifecycle()
+    val preferredProvider by HealthDataManager.preferredAiProvider.collectAsStateWithLifecycle()
+
+    val sttProvider = remember { AndroidSpeechToTextProvider() }
+    val ttsProvider = remember { AndroidTextToSpeechProvider() }
+    val sttAvailable = remember(context) { sttProvider.isRecognitionAvailable(context) }
 
     var inputText by remember { mutableStateOf("") }
     var isSending by remember { mutableStateOf(false) }
     var selectedLanguage by remember { mutableStateOf("English") }
     var showLanguageMenu by remember { mutableStateOf(false) }
+    var showProviderMenu by remember { mutableStateOf(false) }
     var showAccessibilityDialog by remember { mutableStateOf(false) }
     var speakingMessageId by remember { mutableStateOf<String?>(null) }
+    var lastProviderNote by remember { mutableStateOf<String?>(null) }
+    var lastActiveProviderLabel by remember { mutableStateOf("Groq Llama 3.3 / Adaptive Fallback") }
 
     val listState = rememberLazyListState()
 
-    // Text to Speech
     var tts: TextToSpeech? by remember { mutableStateOf(null) }
     DisposableEffect(context) {
-        val ttsInstance = TextToSpeech(context) { status ->
-            if (status == TextToSpeech.SUCCESS) {
-                // Initialize default
-            }
-        }
+        val ttsInstance = TextToSpeech(context) { }
         tts = ttsInstance
         onDispose {
             ttsInstance.stop()
@@ -76,8 +81,8 @@ fun AiChatbotScreen(navController: NavController) {
 
     val indianLanguages = listOf(
         "English",
-        "हिन्दी (Hindi)",
         "தமிழ் (Tamil)",
+        "हिन्दी (Hindi)",
         "తెలుగు (Telugu)",
         "ಕನ್ನಡ (Kannada)",
         "മലയാളം (Malayalam)",
@@ -88,7 +93,8 @@ fun AiChatbotScreen(navController: NavController) {
         "ଓଡ଼ିଆ (Odia)"
     )
 
-    // Speech-To-Text Launcher
+    val providerOptions = GeminiSymptomCheckerService.coordinator.availableProviderOptions()
+
     val speechLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult()
     ) { result ->
@@ -101,114 +107,15 @@ fun AiChatbotScreen(navController: NavController) {
     }
 
     fun startVoiceInput() {
-        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            putExtra(RecognizerIntent.EXTRA_PROMPT, "Speak your symptom or health question...")
-            val langTag = when (selectedLanguage) {
-                "हिन्दी (Hindi)" -> "hi-IN"
-                "தமிழ் (Tamil)" -> "ta-IN"
-                "తెలుగు (Telugu)" -> "te-IN"
-                "ಕನ್ನಡ (Kannada)" -> "kn-IN"
-                "മലയാളം (Malayalam)" -> "ml-IN"
-                "বাংলা (Bengali)" -> "bn-IN"
-                "मराठी (Marathi)" -> "mr-IN"
-                "ગુજરાતી (Gujarati)" -> "gu-IN"
-                "ਪੰਜਾਬੀ (Punjabi)" -> "pa-IN"
-                "ଓଡ଼ିଆ (Odia)" -> "or-IN"
-                else -> "en-IN"
-            }
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE, langTag)
+        if (!sttAvailable) {
+            Toast.makeText(context, "Speech recognition service unavailable on this device", Toast.LENGTH_SHORT).show()
+            return
         }
         try {
-            speechLauncher.launch(intent)
-        } catch (e: Exception) {
-            // Voice recognition not available on some devices
+            speechLauncher.launch(sttProvider.buildRecognitionIntent(selectedLanguage))
+        } catch (_: Exception) {
+            Toast.makeText(context, "Unable to launch voice input", Toast.LENGTH_SHORT).show()
         }
-    }
-
-    fun sanitizeTextForTts(rawText: String, lang: String): String {
-        var clean = rawText
-        // Fix TTS glitches on medical units like 1.6 mg/dL across all languages
-        when {
-            lang.contains("Tamil") -> {
-                clean = clean
-                    .replace("1.6 mg/dL", "1.6 மில்லிகிராம்")
-                    .replace("1.6mg/dL", "1.6 மில்லிகிராம்")
-                    .replace("1.6 mg/dl", "1.6 மில்லிகிராம்")
-                    .replace("mg/dL", "மில்லிகிராம்")
-                    .replace("mg/dl", "மில்லிகிராம்")
-                    .replace("mg", "மில்லிகிராம்")
-            }
-            lang.contains("Hindi") -> {
-                clean = clean
-                    .replace("1.6 mg/dL", "1.6 मिलीग्राम प्रति डेसीलीटर")
-                    .replace("1.6mg/dL", "1.6 मिलीग्राम प्रति डेसीलीटर")
-                    .replace("1.6 mg/dl", "1.6 मिलीग्राम प्रति डेसीलीटर")
-                    .replace("mg/dL", "मिलीग्राम प्रति डेसीलीटर")
-                    .replace("mg/dl", "मिलीग्राम प्रति डेसीलीटर")
-                    .replace("mg", "मिलीग्राम")
-            }
-            lang.contains("Telugu") -> {
-                clean = clean
-                    .replace("1.6 mg/dL", "1.6 మిల్లీగ్రాములు")
-                    .replace("1.6mg/dL", "1.6 మిల్లీగ్రాములు")
-                    .replace("mg/dL", "మిల్లీగ్రాములు")
-                    .replace("mg", "మిల్లీగ్రాములు")
-            }
-            lang.contains("Kannada") -> {
-                clean = clean
-                    .replace("1.6 mg/dL", "1.6 ಮಿಲಿಗ್ರಾಂ")
-                    .replace("1.6mg/dL", "1.6 ಮಿಲಿಗ್ರಾಂ")
-                    .replace("mg/dL", "ಮಿಲಿಗ್ರಾಂ")
-                    .replace("mg", "ಮಿಲಿಗ್ರಾಂ")
-            }
-            lang.contains("Malayalam") -> {
-                clean = clean
-                    .replace("1.6 mg/dL", "1.6 മില്ലിഗ്രാം")
-                    .replace("1.6mg/dL", "1.6 മില്ലിഗ്രാം")
-                    .replace("mg/dL", "മില്ലിഗ്രാം")
-                    .replace("mg", "മില്ലിഗ്രാം")
-            }
-            lang.contains("Bengali") -> {
-                clean = clean
-                    .replace("1.6 mg/dL", "১.৬ মিলিগ্রাম")
-                    .replace("1.6mg/dL", "১.৬ মিলিগ্রাম")
-                    .replace("mg/dL", "মিলিগ্রাম")
-            }
-            lang.contains("Marathi") -> {
-                clean = clean
-                    .replace("1.6 mg/dL", "१.६ मिलीग्रॅम")
-                    .replace("1.6mg/dL", "१.६ मिलीग्रॅम")
-                    .replace("mg/dL", "मिलीग्रॅम")
-            }
-            lang.contains("Gujarati") -> {
-                clean = clean
-                    .replace("1.6 mg/dL", "૧.૬ મિલિગ્રામ")
-                    .replace("1.6mg/dL", "૧.૬ મિલિગ્રામ")
-                    .replace("mg/dL", "મિલિગ્રામ")
-            }
-            else -> {
-                clean = clean
-                    .replace("1.6 mg/dL", "1.6 milligrams per deciliter")
-                    .replace("1.6mg/dL", "1.6 milligrams per deciliter")
-                    .replace("1.6 mg/dl", "1.6 milligrams per deciliter")
-                    .replace("mg/dL", "milligrams per deciliter")
-                    .replace("mg/dl", "milligrams per deciliter")
-                    .replace("mg", "milligram")
-            }
-        }
-        // Clean symbols, markdown asterisks, brackets, and emojis which break TTS engines
-        clean = clean
-            .replace("⚠️", "Caution: ")
-            .replace("🏥", "")
-            .replace("🧪", "")
-            .replace("📋", "")
-            .replace("✅", "")
-            .replace("💊", "")
-            .replace(Regex("[*#•_~`\\[\\](){}<>|/\\\\^=+]"), " ")
-            .replace(Regex("\\s+"), " ")
-            .trim()
-        return clean
     }
 
     fun speakText(id: String, text: String) {
@@ -217,19 +124,8 @@ fun AiChatbotScreen(navController: NavController) {
             speakingMessageId = null
         } else {
             tts?.stop()
-            val locale = when (selectedLanguage) {
-                "हिन्दी (Hindi)" -> Locale("hi", "IN")
-                "தமிழ் (Tamil)" -> Locale("ta", "IN")
-                "తెలుగు (Telugu)" -> Locale("te", "IN")
-                "ಕನ್ನಡ (Kannada)" -> Locale("kn", "IN")
-                "മലയാളം (Malayalam)" -> Locale("ml", "IN")
-                "বাংলা (Bengali)" -> Locale("bn", "IN")
-                "मराठी (Marathi)" -> Locale("mr", "IN")
-                "ગુજરાતી (Gujarati)" -> Locale("gu", "IN")
-                else -> Locale.ENGLISH
-            }
-            tts?.language = locale
-            val spokenText = sanitizeTextForTts(text, selectedLanguage)
+            tts?.language = ttsProvider.localeFor(selectedLanguage)
+            val spokenText = ttsProvider.sanitizeForSpeech(text, selectedLanguage)
             tts?.speak(spokenText, TextToSpeech.QUEUE_FLUSH, null, id)
             speakingMessageId = id
         }
@@ -252,17 +148,20 @@ fun AiChatbotScreen(navController: NavController) {
         isSending = true
 
         coroutineScope.launch {
-            val response = GeminiSymptomCheckerService.chatWithAi(
+            val response = GeminiSymptomCheckerService.chatWithAiDetailed(
                 userMessage = trimmed,
                 language = selectedLanguage,
                 chatHistory = chatMessages,
                 profile = userProfile,
-                activeMedications = medications
+                activeMedications = medications,
+                preferredProviderId = preferredProvider
             )
+            lastActiveProviderLabel = response.providerUsed
+            lastProviderNote = response.statusNote
 
             val aiMsg = ChatMessage(
                 id = "msg_${System.currentTimeMillis()}",
-                text = response,
+                text = response.text,
                 isFromUser = false,
                 timestamp = SimpleDateFormat("hh:mm a", Locale.getDefault()).format(Date()),
                 language = selectedLanguage
@@ -278,39 +177,51 @@ fun AiChatbotScreen(navController: NavController) {
     }
 
     Scaffold(
+        containerColor = MedPathMintLight,
         topBar = {
             TopAppBar(
                 title = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Surface(
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.primaryContainer,
-                            modifier = Modifier.size(36.dp)
+                            shape = ShapeIconBox,
+                            color = MedPathMint,
+                            border = BorderStroke(1.dp, MedPathBorder),
+                            modifier = Modifier.size(34.dp)
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
                                     imageVector = Icons.Default.AutoAwesome,
-                                    contentDescription = "AI",
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(20.dp)
+                                    contentDescription = "SUKAM AI",
+                                    tint = MedPathPrimary,
+                                    modifier = Modifier.size(18.dp)
                                 )
                             }
                         }
                         Spacer(modifier = Modifier.width(10.dp))
                         Column {
-                            Text("MedPath AI Companion", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
-                            Text("Context-Aware Clinical Chatbot", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(
+                                "SUKAM AI Assistant",
+                                fontWeight = FontWeight.Bold,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MedPathTextPrimary
+                            )
+                            Text(
+                                lastActiveProviderLabel,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MedPathTextSecondary
+                            )
                         }
                     }
                 },
                 actions = {
-                    // Language Selector Chip
                     Box {
                         AssistChip(
                             onClick = { showLanguageMenu = true },
+                            shape = ShapeButton,
                             label = { Text(selectedLanguage.split(" ").first(), fontWeight = FontWeight.Bold) },
-                            leadingIcon = { Icon(Icons.Default.Translate, contentDescription = "Language", modifier = Modifier.size(16.dp)) },
-                            trailingIcon = { Icon(Icons.Default.ArrowDropDown, contentDescription = null) }
+                            leadingIcon = { Icon(Icons.Default.Translate, contentDescription = "Language", modifier = Modifier.size(15.dp)) },
+                            trailingIcon = { Icon(Icons.Default.ArrowDropDown, contentDescription = null) },
+                            modifier = Modifier.testTag("ai_language_button")
                         )
 
                         DropdownMenu(
@@ -323,9 +234,8 @@ fun AiChatbotScreen(navController: NavController) {
                                     onClick = {
                                         selectedLanguage = lang
                                         showLanguageMenu = false
-                                        val welcome = GeminiSymptomCheckerService.getWelcomeMessageInLanguage(lang)
+                                        val welcome = GeminiSymptomCheckerService.getWelcomeMessageInLanguage(lang, userProfile)
                                         HealthDataManager.updateWelcomeMessage(welcome, lang)
-                                        Toast.makeText(context, "AI language set to $lang", Toast.LENGTH_SHORT).show()
                                     }
                                 )
                             }
@@ -334,48 +244,48 @@ fun AiChatbotScreen(navController: NavController) {
 
                     AccessibilityTopBarAction(onOpenDialog = { showAccessibilityDialog = true })
                 },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface
-                )
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.White)
             )
         },
         bottomBar = {
             Surface(
-                color = MaterialTheme.colorScheme.surface,
-                tonalElevation = 6.dp,
-                shadowElevation = 8.dp,
+                color = Color.White,
+                border = BorderStroke(1.dp, MedPathBorder),
                 modifier = Modifier
                     .fillMaxWidth()
                     .imePadding()
             ) {
                 Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-                    // Quick Prompts Row
                     LazyRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                         modifier = Modifier.padding(bottom = 8.dp)
                     ) {
                         item {
                             SuggestionChip(
-                                onClick = { sendMessage("I have a mild headache and feel dizzy. Is this related to my diabetes?") },
-                                label = { Text("Headache & Dizziness?", style = MaterialTheme.typography.labelSmall) }
+                                shape = ShapeButton,
+                                onClick = { sendMessage("I have mild dizziness and fatigue. Could this relate to my current regimen?") },
+                                label = { Text("Dizziness & Fatigue?", style = MaterialTheme.typography.labelSmall) }
                             )
                         }
                         item {
                             SuggestionChip(
-                                onClick = { sendMessage("What food should I eat to protect my kidneys with creatinine 1.6?") },
-                                label = { Text("Diet for Creatinine 1.6", style = MaterialTheme.typography.labelSmall) }
+                                shape = ShapeButton,
+                                onClick = { sendMessage("What Tamil Nadu meals fit my health profile and prescribed diet plan?") },
+                                label = { Text("Diet & Nutrition Advice", style = MaterialTheme.typography.labelSmall) }
                             )
                         }
                         item {
                             SuggestionChip(
-                                onClick = { sendMessage("Can I take Paracetamol with Metformin and Glimepiride?") },
-                                label = { Text("Paracetamol + Metformin safe?", style = MaterialTheme.typography.labelSmall) }
+                                shape = ShapeButton,
+                                onClick = { sendMessage("Are there allergy or OTC painkiller risks with my medicines?") },
+                                label = { Text("Medication Safety", style = MaterialTheme.typography.labelSmall) }
                             )
                         }
                         item {
                             SuggestionChip(
+                                shape = ShapeButton,
                                 onClick = { navController.navigate("symptom_checker") },
-                                label = { Text("Full Symptom Triage 🩺", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold) }
+                                label = { Text("Structured Symptom Triage", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold) }
                             )
                         }
                     }
@@ -384,19 +294,23 @@ fun AiChatbotScreen(navController: NavController) {
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        // Voice Input Button
-                        IconButton(
+                        Surface(
                             onClick = { startVoiceInput() },
+                            shape = ShapeButton,
+                            color = if (sttAvailable) MedPathMint else Color(0xFFF3F4F6),
+                            border = BorderStroke(1.dp, MedPathBorder),
                             modifier = Modifier
-                                .size(44.dp)
-                                .background(MaterialTheme.colorScheme.primaryContainer, CircleShape)
+                                .size(46.dp)
+                                .testTag("voice_input_button")
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.Mic,
-                                contentDescription = "Voice Input",
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(22.dp)
-                            )
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Default.Mic,
+                                    contentDescription = "Voice Input",
+                                    tint = if (sttAvailable) MedPathPrimary else MedPathTextSecondary,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
                         }
 
                         Spacer(modifier = Modifier.width(8.dp))
@@ -407,36 +321,38 @@ fun AiChatbotScreen(navController: NavController) {
                             placeholder = { Text("Ask about symptoms, meds, diet...") },
                             modifier = Modifier
                                 .weight(1f)
-                                .heightIn(min = 48.dp),
-                            shape = RoundedCornerShape(24.dp),
+                                .heightIn(min = 48.dp)
+                                .testTag("ai_chat_input"),
+                            shape = ShapeInput,
                             maxLines = 3,
                             colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = MaterialTheme.colorScheme.primary,
-                                unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant
+                                focusedBorderColor = MedPathPrimary,
+                                unfocusedBorderColor = MedPathBorder
                             )
                         )
 
                         Spacer(modifier = Modifier.width(8.dp))
 
-                        IconButton(
+                        Surface(
                             onClick = { sendMessage(inputText) },
                             enabled = inputText.isNotBlank() && !isSending,
+                            shape = ShapeButton,
+                            color = if (inputText.isNotBlank()) MedPathPrimary else Color(0xFFE5EAE7),
                             modifier = Modifier
-                                .size(44.dp)
-                                .background(
-                                    if (inputText.isNotBlank()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
-                                    CircleShape
-                                )
+                                .size(46.dp)
+                                .testTag("ai_send_button")
                         ) {
-                            if (isSending) {
-                                CircularProgressIndicator(modifier = Modifier.size(20.dp), color = Color.White, strokeWidth = 2.dp)
-                            } else {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.Send,
-                                    contentDescription = "Send",
-                                    tint = if (inputText.isNotBlank()) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(20.dp)
-                                )
+                            Box(contentAlignment = Alignment.Center) {
+                                if (isSending) {
+                                    CircularProgressIndicator(modifier = Modifier.size(18.dp), color = Color.White, strokeWidth = 2.dp)
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.Send,
+                                        contentDescription = "Send",
+                                        tint = if (inputText.isNotBlank()) Color.White else MedPathTextSecondary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
                             }
                         }
                     }
@@ -450,37 +366,105 @@ fun AiChatbotScreen(navController: NavController) {
                 .fillMaxSize()
                 .padding(paddingValues)
                 .padding(horizontal = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             item {
                 Spacer(modifier = Modifier.height(8.dp))
-                // Patient Context Banner
-                Card(
+
+                // Data-Minimized Context & Provider Banner
+                Surface(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(14.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                    shape = ShapeCard,
+                    color = Color.White,
+                    border = BorderStroke(1.dp, MedPathBorder)
                 ) {
-                    Row(
-                        modifier = Modifier.padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(Icons.Default.VerifiedUser, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Column {
-                            Text("Active Patient Context Loaded", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                            Text("Arun Kumar (52M) • Type 2 Diabetes • Creatinine 1.6 • Allergies: Penicillin, Sulfa", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Column(modifier = Modifier.padding(12.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                                Icon(Icons.Default.VerifiedUser, contentDescription = null, tint = MedPathPrimary, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Column {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text(
+                                            "Anonymized Clinical Context Active",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MedPathPrimary
+                                        )
+                                        if (userProfile.isDemoAccount) {
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            DemoDataBadge()
+                                        }
+                                    }
+                                    Text(
+                                        "${userProfile.age}y ${userProfile.gender} • ${userProfile.district}, TN • ${userProfile.chronicConditions.ifEmpty { listOf("Routine profile") }.joinToString(", ")}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MedPathTextSecondary
+                                    )
+                                }
+                            }
+
+                            Box {
+                                OutlinedButton(
+                                    onClick = { showProviderMenu = true },
+                                    shape = ShapeButton,
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                    modifier = Modifier.testTag("ai_provider_selector")
+                                ) {
+                                    Text(
+                                        text = providerOptions.firstOrNull { it.first == preferredProvider }?.first?.uppercase() ?: "GROQ",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MedPathPrimary
+                                    )
+                                    Icon(Icons.Default.ArrowDropDown, contentDescription = "AI Engine", tint = MedPathPrimary)
+                                }
+                                DropdownMenu(
+                                    expanded = showProviderMenu,
+                                    onDismissRequest = { showProviderMenu = false }
+                                ) {
+                                    providerOptions.forEach { (id, label) ->
+                                        DropdownMenuItem(
+                                            text = { Text(label) },
+                                            onClick = {
+                                                HealthDataManager.setPreferredAiProvider(id)
+                                                showProviderMenu = false
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        if (!lastProviderNote.isNullOrBlank()) {
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Surface(
+                                shape = ShapeTag,
+                                color = MedPathWarningBg,
+                                border = BorderStroke(1.dp, MedPathWarningBorder),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = "Fallback notice: $lastProviderNote",
+                                    fontSize = 11.sp,
+                                    color = MedPathWarningText,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                )
+                            }
                         }
                     }
                 }
 
                 Spacer(modifier = Modifier.height(6.dp))
 
-                // Language Selector Chips
                 Text(
-                    text = "AI Language (select to reply in native script):",
+                    text = "AI Language (responds in selected script):",
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MedPathTextSecondary
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 LazyRow(
@@ -490,11 +474,11 @@ fun AiChatbotScreen(navController: NavController) {
                     items(indianLanguages) { lang ->
                         FilterChip(
                             selected = selectedLanguage == lang,
+                            shape = ShapeButton,
                             onClick = {
                                 selectedLanguage = lang
-                                val welcome = GeminiSymptomCheckerService.getWelcomeMessageInLanguage(lang)
+                                val welcome = GeminiSymptomCheckerService.getWelcomeMessageInLanguage(lang, userProfile)
                                 HealthDataManager.updateWelcomeMessage(welcome, lang)
-                                Toast.makeText(context, "AI language switched to $lang", Toast.LENGTH_SHORT).show()
                             },
                             label = { Text(lang, style = MaterialTheme.typography.labelSmall) }
                         )
@@ -506,8 +490,7 @@ fun AiChatbotScreen(navController: NavController) {
                 ChatBubble(
                     message = message,
                     isSpeaking = speakingMessageId == message.id,
-                    onSpeakToggle = { speakText(message.id, message.text) },
-                    onNavigateTriage = { navController.navigate("symptom_checker") }
+                    onSpeakToggle = { speakText(message.id, message.text) }
                 )
             }
 
@@ -519,16 +502,18 @@ fun AiChatbotScreen(navController: NavController) {
                             .padding(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        CircularProgressIndicator(modifier = Modifier.size(18.dp), color = MaterialTheme.colorScheme.primary, strokeWidth = 2.dp)
+                        CircularProgressIndicator(modifier = Modifier.size(16.dp), color = MedPathPrimary, strokeWidth = 2.dp)
                         Spacer(modifier = Modifier.width(10.dp))
-                        Text("MedPath AI is thinking in $selectedLanguage...", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(
+                            "SUKAM AI is preparing response in $selectedLanguage...",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MedPathTextSecondary
+                        )
                     }
                 }
             }
 
-            item {
-                Spacer(modifier = Modifier.height(16.dp))
-            }
+            item { Spacer(modifier = Modifier.height(12.dp)) }
         }
     }
 }
@@ -537,8 +522,7 @@ fun AiChatbotScreen(navController: NavController) {
 fun ChatBubble(
     message: ChatMessage,
     isSpeaking: Boolean,
-    onSpeakToggle: () -> Unit,
-    onNavigateTriage: () -> Unit
+    onSpeakToggle: () -> Unit
 ) {
     val isUser = message.isFromUser
 
@@ -547,22 +531,16 @@ fun ChatBubble(
         horizontalAlignment = if (isUser) Alignment.End else Alignment.Start
     ) {
         Surface(
-            shape = RoundedCornerShape(
-                topStart = 16.dp,
-                topEnd = 16.dp,
-                bottomStart = if (isUser) 16.dp else 4.dp,
-                bottomEnd = if (isUser) 4.dp else 16.dp
-            ),
-            color = if (isUser) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
-            border = if (!isUser) BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant) else null,
-            tonalElevation = if (!isUser) 2.dp else 0.dp,
+            shape = ShapeCard,
+            color = if (isUser) MedPathPrimary else Color.White,
+            border = if (!isUser) BorderStroke(1.dp, MedPathBorder) else null,
             modifier = Modifier.widthIn(max = 330.dp)
         ) {
-            Column(modifier = Modifier.padding(14.dp)) {
+            Column(modifier = Modifier.padding(12.dp)) {
                 Text(
                     text = message.text,
                     style = MaterialTheme.typography.bodyMedium,
-                    color = if (isUser) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+                    color = if (isUser) Color.White else MedPathTextPrimary
                 )
 
                 Spacer(modifier = Modifier.height(6.dp))
@@ -575,7 +553,7 @@ fun ChatBubble(
                     Text(
                         text = message.timestamp,
                         style = MaterialTheme.typography.labelSmall,
-                        color = if (isUser) MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.7f) else MaterialTheme.colorScheme.onSurfaceVariant
+                        color = if (isUser) Color.White.copy(alpha = 0.75f) else MedPathTextSecondary
                     )
 
                     if (!isUser) {
@@ -584,9 +562,9 @@ fun ChatBubble(
                             modifier = Modifier.size(28.dp)
                         ) {
                             Icon(
-                                imageVector = if (isSpeaking) Icons.Default.VolumeOff else Icons.Default.VolumeUp,
-                                contentDescription = "Listen to response",
-                                tint = if (isSpeaking) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                                imageVector = if (isSpeaking) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
+                                contentDescription = "Read aloud",
+                                tint = if (isSpeaking) Color(0xFFDC2626) else MedPathPrimary,
                                 modifier = Modifier.size(18.dp)
                             )
                         }

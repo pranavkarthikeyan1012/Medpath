@@ -20,7 +20,7 @@ class MainActivity : ComponentActivity() {
     enableEdgeToEdge()
     setContent {
       MyApplicationTheme {
-        com.example.ui.navigation.MedPathApp()
+        com.example.ui.navigation.SukamApp()
       }
     }
   }

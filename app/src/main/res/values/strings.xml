@@ -1,3 +1,6 @@
 <resources>
-    <string name="app_name">MedPath</string>
+    <string name="app_name">SUKAM</string>
+    <string name="app_name_tamil">சுகம்</string>
+    <string name="app_subtitle">Unified Digital Healthcare Platform</string>
+    <string name="app_tagline">Your Health. Your History. Your Next Step.</string>
 </resources>

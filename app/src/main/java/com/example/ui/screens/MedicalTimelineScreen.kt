@@ -7,8 +7,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
@@ -16,7 +14,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -26,19 +23,19 @@ import com.example.data.HealthDataManager
 import com.example.data.MedicalEvent
 import com.example.ui.components.AccessibilityDialog
 import com.example.ui.components.AccessibilityTopBarAction
-import com.example.ui.theme.status_due_amber
-import com.example.ui.theme.status_due_bg
-import com.example.ui.theme.status_taken_bg
-import com.example.ui.theme.status_taken_green
+import com.example.ui.theme.*
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MedicalTimelineScreen(navController: NavController) {
+    val context = androidx.compose.ui.platform.LocalContext.current
     val events by HealthDataManager.medicalEvents.collectAsStateWithLifecycle()
     var showAccessibilityDialog by remember { mutableStateOf(false) }
     var showAddEventDialog by remember { mutableStateOf(false) }
     var selectedEventForDetail by remember { mutableStateOf<MedicalEvent?>(null) }
     var eventToEdit by remember { mutableStateOf<MedicalEvent?>(null) }
+    var pdfExportResult by remember { mutableStateOf<com.example.utils.PdfExportResult?>(null) }
+    var showPdfExportDialog by remember { mutableStateOf(false) }
 
     var searchQuery by remember { mutableStateOf("") }
     var selectedCategory by remember { mutableStateOf("All") }
@@ -58,6 +55,17 @@ fun MedicalTimelineScreen(navController: NavController) {
 
     if (showAccessibilityDialog) {
         AccessibilityDialog(onDismissRequest = { showAccessibilityDialog = false })
+    }
+
+    if (showPdfExportDialog && pdfExportResult != null) {
+        com.example.utils.PdfExportDialog(
+            result = pdfExportResult!!,
+            onDismiss = { showPdfExportDialog = false },
+            onShare = { com.example.utils.PdfExporter.shareSummary(context, pdfExportResult!!) },
+            onCopyText = { com.example.utils.PdfExporter.copySummaryText(context, pdfExportResult!!.formattedSummaryText) },
+            onDownload = { com.example.utils.PdfExporter.savePdfToDownloads(context, pdfExportResult!!) },
+            onOpenPdf = { com.example.utils.PdfExporter.openPdf(context, pdfExportResult!!) }
+        )
     }
 
     if (showAddEventDialog || eventToEdit != null) {
@@ -95,6 +103,7 @@ fun MedicalTimelineScreen(navController: NavController) {
     }
 
     Scaffold(
+        containerColor = MedPathMintLight,
         topBar = {
             TopAppBar(
                 title = {
@@ -114,10 +123,18 @@ fun MedicalTimelineScreen(navController: NavController) {
                     AccessibilityTopBarAction(
                         onOpenDialog = { showAccessibilityDialog = true }
                     )
+                    IconButton(onClick = {
+                        val res = com.example.utils.PdfExporter.exportMedicalSummary(context)
+                        pdfExportResult = res
+                        showPdfExportDialog = true
+                    }) {
+                        Icon(Icons.Default.PictureAsPdf, contentDescription = "Export Medical History as PDF", tint = Color(0xFFD32F2F))
+                    }
                     IconButton(onClick = { showAddEventDialog = true }) {
                         Icon(Icons.Default.AddCircle, contentDescription = "Add Medical Record", tint = MaterialTheme.colorScheme.primary)
                     }
-                }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.White)
             )
         },
         floatingActionButton = {
@@ -125,6 +142,7 @@ fun MedicalTimelineScreen(navController: NavController) {
                 onClick = { showAddEventDialog = true },
                 icon = { Icon(Icons.Default.Add, contentDescription = null) },
                 text = { Text("Log Medical Record", fontWeight = FontWeight.Bold) },
+                shape = ShapeButton,
                 containerColor = MaterialTheme.colorScheme.primary,
                 contentColor = Color.White
             )
@@ -142,9 +160,9 @@ fun MedicalTimelineScreen(navController: NavController) {
             item {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(18.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.3f))
+                    shape = ShapeCardLarge,
+                    colors = CardDefaults.cardColors(containerColor = Color.White),
+                    border = BorderStroke(1.dp, MedPathBorder)
                 ) {
                     Column(modifier = Modifier.padding(16.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -182,7 +200,11 @@ fun MedicalTimelineScreen(navController: NavController) {
                         }
                     },
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp),
+                    shape = ShapeInput,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = Color.White,
+                        unfocusedContainerColor = Color.White
+                    ),
                     singleLine = true
                 )
             }
@@ -198,6 +220,7 @@ fun MedicalTimelineScreen(navController: NavController) {
                         FilterChip(
                             selected = selectedCategory == category,
                             onClick = { selectedCategory = category },
+                            shape = ShapeButton,
                             label = { Text("$category ($count)", fontWeight = if (selectedCategory == category) FontWeight.Bold else FontWeight.Normal) }
                         )
                     }
@@ -211,8 +234,9 @@ fun MedicalTimelineScreen(navController: NavController) {
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(top = 24.dp),
-                        shape = RoundedCornerShape(16.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant
+                        shape = ShapeCardLarge,
+                        color = Color.White,
+                        border = BorderStroke(1.dp, MedPathBorder)
                     ) {
                         Column(
                             modifier = Modifier.padding(24.dp),
@@ -228,7 +252,7 @@ fun MedicalTimelineScreen(navController: NavController) {
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             Spacer(modifier = Modifier.height(14.dp))
-                            Button(onClick = { showAddEventDialog = true }) {
+                            Button(onClick = { showAddEventDialog = true }, shape = ShapeButton) {
                                 Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text("Log New Record")
@@ -254,8 +278,9 @@ fun MedicalTimelineScreen(navController: NavController) {
 fun HistoryStatTile(modifier: Modifier, label: String, value: String) {
     Surface(
         modifier = modifier,
-        shape = RoundedCornerShape(10.dp),
-        color = MaterialTheme.colorScheme.surface
+        shape = ShapeCard,
+        color = MedPathMintLight,
+        border = BorderStroke(1.dp, MedPathBorder)
     ) {
         Column(modifier = Modifier.padding(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Text(value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
@@ -301,7 +326,7 @@ fun TimelineCardItem(
             modifier = Modifier.width(42.dp)
         ) {
             Surface(
-                shape = CircleShape,
+                shape = ShapeIconBox,
                 color = categoryColor,
                 modifier = Modifier.size(32.dp)
             ) {
@@ -324,9 +349,9 @@ fun TimelineCardItem(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(bottom = 12.dp),
-            shape = RoundedCornerShape(16.dp),
+            shape = ShapeCardLarge,
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-            border = BorderStroke(1.2.dp, MaterialTheme.colorScheme.outlineVariant)
+            border = BorderStroke(1.dp, MedPathBorder)
         ) {
             Column(modifier = Modifier.padding(14.dp)) {
                 Row(
@@ -335,7 +360,7 @@ fun TimelineCardItem(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Surface(
-                        shape = RoundedCornerShape(6.dp),
+                        shape = ShapeTag,
                         color = categoryColor.copy(alpha = 0.15f),
                         border = BorderStroke(1.dp, categoryColor.copy(alpha = 0.3f))
                     ) {
@@ -400,7 +425,7 @@ fun TimelineCardItem(
 
                     if (event.severity == "Attention" || event.severity == "Critical") {
                         Surface(
-                            shape = RoundedCornerShape(4.dp),
+                            shape = ShapeTag,
                             color = status_due_bg
                         ) {
                             Text(
@@ -427,6 +452,7 @@ fun MedicalEventDetailDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
+        shape = ShapeDialog,
         title = {
             Column {
                 Text(event.type.uppercase(), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
@@ -441,7 +467,7 @@ fun MedicalEventDetailDialog(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Surface(
-                    shape = RoundedCornerShape(8.dp),
+                    shape = ShapeCard,
                     color = MaterialTheme.colorScheme.surfaceVariant,
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -484,12 +510,12 @@ fun MedicalEventDetailDialog(
         },
         confirmButton = {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = onEdit) {
+                OutlinedButton(onClick = onEdit, shape = ShapeButton) {
                     Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(4.dp))
                     Text("Edit")
                 }
-                Button(onClick = onDismiss) {
+                Button(onClick = onDismiss, shape = ShapeButton) {
                     Text("Close")
                 }
             }
@@ -497,6 +523,7 @@ fun MedicalEventDetailDialog(
         dismissButton = {
             TextButton(
                 onClick = onDelete,
+                shape = ShapeButton,
                 colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
             ) {
                 Icon(Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -526,6 +553,7 @@ fun AddEditMedicalEventDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        shape = ShapeDialog,
         title = {
             Text(
                 if (existingEvent != null) "Edit Medical Event" else "Log New Medical Event",
@@ -546,7 +574,7 @@ fun AddEditMedicalEventDialog(
                     label = { Text("Event Title *") },
                     placeholder = { Text("e.g. Fasting Blood Sugar Test") },
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(10.dp)
+                    shape = ShapeInput
                 )
 
                 // Category Selector
@@ -556,6 +584,7 @@ fun AddEditMedicalEventDialog(
                         FilterChip(
                             selected = type == opt,
                             onClick = { type = opt },
+                            shape = ShapeButton,
                             label = { Text(opt, style = MaterialTheme.typography.labelSmall) }
                         )
                     }
@@ -567,14 +596,14 @@ fun AddEditMedicalEventDialog(
                         onValueChange = { date = it },
                         label = { Text("Date *") },
                         modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(10.dp)
+                        shape = ShapeInput
                     )
                     OutlinedTextField(
                         value = relatedCondition,
                         onValueChange = { relatedCondition = it },
                         label = { Text("Condition") },
                         modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(10.dp)
+                        shape = ShapeInput
                     )
                 }
 
@@ -584,7 +613,7 @@ fun AddEditMedicalEventDialog(
                     label = { Text("Clinical Finding / Results *") },
                     placeholder = { Text("e.g. Normal values, dosage change, or lab reading") },
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(10.dp)
+                    shape = ShapeInput
                 )
 
                 OutlinedTextField(
@@ -592,7 +621,7 @@ fun AddEditMedicalEventDialog(
                     onValueChange = { source = it },
                     label = { Text("Facility / Clinic") },
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(10.dp)
+                    shape = ShapeInput
                 )
 
                 OutlinedTextField(
@@ -600,7 +629,7 @@ fun AddEditMedicalEventDialog(
                     onValueChange = { doctorName = it },
                     label = { Text("Doctor Name (Optional)") },
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(10.dp)
+                    shape = ShapeInput
                 )
 
                 OutlinedTextField(
@@ -608,7 +637,7 @@ fun AddEditMedicalEventDialog(
                     onValueChange = { notes = it },
                     label = { Text("Clinical Remarks & Notes") },
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(10.dp)
+                    shape = ShapeInput
                 )
             }
         },
@@ -632,13 +661,14 @@ fun AddEditMedicalEventDialog(
                     }
                 },
                 enabled = title.isNotBlank() && finding.isNotBlank(),
+                shape = ShapeButton,
                 modifier = Modifier.height(48.dp)
             ) {
                 Text(if (existingEvent != null) "Save Changes" else "Log Record", fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss, modifier = Modifier.height(48.dp)) {
+            TextButton(onClick = onDismiss, shape = ShapeButton, modifier = Modifier.height(48.dp)) {
                 Text("Cancel")
             }
         }

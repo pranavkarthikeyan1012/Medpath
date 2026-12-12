@@ -1,12 +1,18 @@
 package com.example.ui.screens
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Logout
@@ -15,55 +21,171 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
+import com.example.data.EmergencyContact
 import com.example.data.HealthDataManager
+import com.example.data.TamilNaduDirectory
 import com.example.data.UserProfile
+import com.example.security.SecurityUtils
 import com.example.ui.components.AccessibilityDialog
 import com.example.ui.components.AccessibilityTopBarAction
-import com.example.ui.theme.status_taken_bg
-import com.example.ui.theme.status_taken_border
-import com.example.ui.theme.status_taken_green
+import com.example.ui.components.DemoDataBadge
+import com.example.ui.components.PatientAvatar
+import com.example.ui.components.PatientIdBadge
+import com.example.ui.theme.*
+import com.example.utils.PdfExportDialog
+import com.example.utils.PdfExportResult
 import com.example.utils.PdfExporter
+import com.example.utils.ProfilePhotoManager
+import java.util.UUID
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun UserProfileScreen(navController: NavController) {
     val context = LocalContext.current
     val profile by HealthDataManager.userProfile.collectAsStateWithLifecycle()
+    val authSession by HealthDataManager.authSession.collectAsStateWithLifecycle()
     val analysis by HealthDataManager.profileAnalysis.collectAsStateWithLifecycle()
-    val medications by HealthDataManager.medications.collectAsStateWithLifecycle()
+
     var showEditDialog by remember { mutableStateOf(false) }
     var showAccessibilityDialog by remember { mutableStateOf(false) }
     var showAllergiesDialog by remember { mutableStateOf(false) }
-    var pdfExportResult by remember { mutableStateOf<com.example.utils.PdfExportResult?>(null) }
+    var showPhotoSheet by remember { mutableStateOf(false) }
+    var showAddContactDialog by remember { mutableStateOf<EmergencyContact?>(null) }
+    var showNewContactDialog by remember { mutableStateOf(false) }
+    var showAbdmDialog by remember { mutableStateOf(false) }
+    var pendingCaptureUri by remember { mutableStateOf<Uri?>(null) }
+    var pdfExportResult by remember { mutableStateOf<PdfExportResult?>(null) }
+
+    val photoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            val saved = ProfilePhotoManager.saveProfilePhotoFromUri(context, uri, profile.id)
+            if (saved != null) {
+                HealthDataManager.updateProfilePhoto(saved)
+                Toast.makeText(context, "Profile photo updated", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    val cameraLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.TakePicture()
+    ) { success ->
+        val uri = pendingCaptureUri
+        if (success && uri != null) {
+            val saved = ProfilePhotoManager.saveProfilePhotoFromUri(context, uri, profile.id)
+            if (saved != null) {
+                HealthDataManager.updateProfilePhoto(saved)
+                Toast.makeText(context, "Profile photo captured", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    val cameraPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            val uri = ProfilePhotoManager.createCameraCaptureUri(context, profile.id)
+            pendingCaptureUri = uri
+            if (uri != null) cameraLauncher.launch(uri)
+        } else {
+            Toast.makeText(context, "Camera permission denied. Use Photo Picker instead.", Toast.LENGTH_LONG).show()
+        }
+    }
 
     if (showAccessibilityDialog) {
         AccessibilityDialog(onDismissRequest = { showAccessibilityDialog = false })
     }
 
     if (pdfExportResult != null) {
-        com.example.utils.PdfExportDialog(
+        PdfExportDialog(
             result = pdfExportResult!!,
             onDismiss = { pdfExportResult = null },
             onShare = {
                 val res = pdfExportResult!!
                 pdfExportResult = null
-                com.example.utils.PdfExporter.shareSummary(context, res)
+                PdfExporter.shareSummary(context, res)
             },
             onCopyText = {
                 val res = pdfExportResult!!
                 pdfExportResult = null
-                com.example.utils.PdfExporter.copySummaryText(context, res.formattedSummaryText)
+                PdfExporter.copySummaryText(context, res.formattedSummaryText)
             },
             onOpenPdf = {
                 val res = pdfExportResult!!
-                com.example.utils.PdfExporter.openPdf(context, res)
+                PdfExporter.openPdf(context, res)
+            },
+            onDownload = {
+                PdfExporter.savePdfToDownloads(context, pdfExportResult!!)
+            }
+        )
+    }
+
+    if (showPhotoSheet) {
+        AlertDialog(
+            onDismissRequest = { showPhotoSheet = false },
+            shape = ShapeDialog,
+            title = { Text("Profile Photograph", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = {
+                            showPhotoSheet = false
+                            photoPickerLauncher.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                            )
+                        },
+                        modifier = Modifier.fillMaxWidth().height(48.dp),
+                        shape = ShapeButton
+                    ) {
+                        Icon(Icons.Default.PhotoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Choose from Photo Picker")
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            showPhotoSheet = false
+                            val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+                            if (granted) {
+                                val uri = ProfilePhotoManager.createCameraCaptureUri(context, profile.id)
+                                pendingCaptureUri = uri
+                                if (uri != null) cameraLauncher.launch(uri)
+                            } else {
+                                cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth().height(48.dp),
+                        shape = ShapeButton
+                    ) {
+                        Icon(Icons.Default.CameraAlt, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Take Photo with Camera")
+                    }
+                    if (!profile.profilePhotoUri.isNullOrBlank()) {
+                        TextButton(
+                            onClick = {
+                                ProfilePhotoManager.deleteProfilePhoto(profile.profilePhotoUri)
+                                HealthDataManager.updateProfilePhoto(null)
+                                showPhotoSheet = false
+                                Toast.makeText(context, "Profile photo removed", Toast.LENGTH_SHORT).show()
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("Remove Current Photo", color = MaterialTheme.colorScheme.error)
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showPhotoSheet = false }) { Text("Close") }
             }
         )
     }
@@ -84,6 +206,71 @@ fun UserProfileScreen(navController: NavController) {
             onSave = { updated ->
                 HealthDataManager.updateProfile(updated)
                 showEditDialog = false
+                Toast.makeText(context, "SUKAM profile updated", Toast.LENGTH_SHORT).show()
+            }
+        )
+    }
+
+    if (showNewContactDialog || showAddContactDialog != null) {
+        EmergencyContactDialog(
+            existing = showAddContactDialog,
+            onDismiss = {
+                showNewContactDialog = false
+                showAddContactDialog = null
+            },
+            onSave = { contact ->
+                HealthDataManager.addOrUpdateEmergencyContact(contact)
+                showNewContactDialog = false
+                showAddContactDialog = null
+            }
+        )
+    }
+
+    if (showAbdmDialog) {
+        val capability = remember { HealthDataManager.identityVerificationProvider.getCapability() }
+        AlertDialog(
+            onDismissRequest = { showAbdmDialog = false },
+            shape = ShapeDialog,
+            title = { Text("Aadhaar / ABHA Verification Readiness", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = capability.summaryTitle,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = capability.requirementNotice,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    HorizontalDivider(color = MedPathBorder)
+                    Text(
+                        text = "Missing Institutional Dependencies:",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold
+                    )
+                    capability.missingDependencies.forEach { dep ->
+                        Text("• $dep", style = MaterialTheme.typography.bodySmall)
+                    }
+                    Surface(
+                        shape = ShapeCard,
+                        color = MedPathMintLight,
+                        border = BorderStroke(1.dp, MedPathBorder)
+                    ) {
+                        Text(
+                            text = "SUKAM never prompts for, collects, or stores raw 12-digit Aadhaar numbers directly on device.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MedPathPrimaryDark,
+                            modifier = Modifier.padding(10.dp)
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(onClick = { showAbdmDialog = false }, shape = ShapeButton) {
+                    Text("Understood")
+                }
             }
         )
     }
@@ -93,7 +280,7 @@ fun UserProfileScreen(navController: NavController) {
             TopAppBar(
                 title = {
                     Text(
-                        "Patient Profile",
+                        "SUKAM Profile",
                         fontWeight = FontWeight.Bold,
                         style = MaterialTheme.typography.titleLarge
                     )
@@ -106,10 +293,11 @@ fun UserProfileScreen(navController: NavController) {
                     }
                 },
                 actions = {
-                    AccessibilityTopBarAction(
-                        onOpenDialog = { showAccessibilityDialog = true }
-                    )
-                    IconButton(onClick = { showEditDialog = true }) {
+                    AccessibilityTopBarAction(onOpenDialog = { showAccessibilityDialog = true })
+                    IconButton(
+                        onClick = { showEditDialog = true },
+                        modifier = Modifier.testTag("edit_profile_button")
+                    ) {
                         Icon(Icons.Default.Edit, contentDescription = "Edit Profile", tint = MaterialTheme.colorScheme.primary)
                     }
                 }
@@ -128,176 +316,59 @@ fun UserProfileScreen(navController: NavController) {
             item {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(20.dp),
+                    shape = ShapeCardLarge,
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.outlineVariant)
-                ) {
-                    Column(modifier = Modifier.padding(20.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Surface(
-                                shape = CircleShape,
-                                color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(64.dp)
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Text(
-                                        text = profile.name.split(" ").mapNotNull { it.firstOrNull()?.toString() }.take(2).joinToString(""),
-                                        style = MaterialTheme.typography.headlineMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = Color.White
-                                    )
-                                }
-                            }
-
-                            Spacer(modifier = Modifier.width(16.dp))
-
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = profile.name,
-                                    style = MaterialTheme.typography.headlineSmall,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Text(
-                                    text = "ID: ${profile.id} • ${profile.age} yrs (${profile.gender})",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Surface(
-                                    shape = RoundedCornerShape(6.dp),
-                                    color = status_taken_bg,
-                                    border = BorderStroke(1.dp, status_taken_border)
-                                ) {
-                                    Text(
-                                        text = "VERIFIED PATIENT",
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = status_taken_green
-                                    )
-                                }
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(16.dp))
-
-                        // Share Profile as PDF Button
-                        Button(
-                            onClick = {
-                                val res = com.example.utils.PdfExporter.exportMedicalSummary(context)
-                                pdfExportResult = res
-                                android.widget.Toast.makeText(context, "Medical Profile PDF generated (${res.fileSizeKb} KB)!", android.widget.Toast.LENGTH_SHORT).show()
-                            },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(50.dp),
-                            shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
-                        ) {
-                            Icon(Icons.Default.PictureAsPdf, contentDescription = null, modifier = Modifier.size(20.dp))
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text("Share Medical Profile as PDF", fontWeight = FontWeight.Bold)
-                        }
-
-                        Spacer(modifier = Modifier.height(10.dp))
-
-                        // Quick Navigation Grid
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            OutlinedButton(
-                                onClick = { navController.navigate("ocr_scanner") },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(44.dp),
-                                shape = RoundedCornerShape(10.dp)
-                            ) {
-                                Icon(Icons.Default.CameraAlt, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("Scan Docs", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-                            }
-
-                            OutlinedButton(
-                                onClick = { navController.navigate("timeline") },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(44.dp),
-                                shape = RoundedCornerShape(10.dp)
-                            ) {
-                                Icon(Icons.Default.History, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("History", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-                            }
-
-                            OutlinedButton(
-                                onClick = { navController.navigate("emergency_hospitals") },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(44.dp),
-                                shape = RoundedCornerShape(10.dp)
-                            ) {
-                                Icon(Icons.Default.LocalHospital, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("ER / Beds", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Medication / Allergy Safety Alert Card
-            item {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-                ) {
-                    Column(modifier = Modifier.padding(14.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Default.Shield, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text("Medication & Allergy Safety Guard", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
-                        }
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            text = "Active surveillance: 4 active prescriptions verified safe against recorded Penicillin & Sulfa allergies. Avoid OTC Ibuprofen/NSAIDs due to mild renal surveillance.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-            }
-
-            // Health Continuity Score Banner & Direct Route to Analysis
-            item {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(18.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.3f))
                 ) {
                     Column(modifier = Modifier.padding(18.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = Icons.Default.Analytics,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(24.dp)
-                            )
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "Profile Health Analysis",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                            Box {
+                                PatientAvatar(
+                                    name = profile.name,
+                                    photoUri = profile.profilePhotoUri,
+                                    size = 64.dp
                                 )
+                                SmallFloatingActionButton(
+                                    onClick = { showPhotoSheet = true },
+                                    shape = ShapeIconBox,
+                                    containerColor = MedPathMint,
+                                    contentColor = MedPathPrimary,
+                                    modifier = Modifier
+                                        .align(Alignment.BottomEnd)
+                                        .size(26.dp)
+                                        .testTag("change_photo_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.PhotoCamera,
+                                        contentDescription = "Update profile photo",
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.width(14.dp))
+
+                            Column(modifier = Modifier.weight(1f)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        text = profile.name,
+                                        style = MaterialTheme.typography.titleLarge,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    if (authSession.isDemoMode || profile.isDemoAccount) {
+                                        DemoDataBadge()
+                                    }
+                                }
+                                Spacer(modifier = Modifier.height(4.dp))
+                                PatientIdBadge(patientId = profile.id)
+                                Spacer(modifier = Modifier.height(4.dp))
                                 Text(
-                                    text = "Continuity Score: ${analysis.continuityScore}/100 • ${analysis.scoreGrade}",
+                                    text = "${profile.age} yrs • ${profile.gender} • ${profile.district}, ${profile.state}",
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                         }
@@ -305,87 +376,238 @@ fun UserProfileScreen(navController: NavController) {
                         Spacer(modifier = Modifier.height(14.dp))
 
                         Button(
-                            onClick = { navController.navigate("profile_analysis") },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(46.dp),
-                            shape = RoundedCornerShape(10.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = MaterialTheme.colorScheme.primary
-                            )
+                            onClick = {
+                                val res = PdfExporter.exportMedicalSummary(context)
+                                pdfExportResult = res
+                                Toast.makeText(context, "Medical Profile PDF generated (${res.fileSizeKb} KB)", Toast.LENGTH_SHORT).show()
+                            },
+                            modifier = Modifier.fillMaxWidth().height(48.dp),
+                            shape = ShapeButton
                         ) {
-                            Text("View Full Health Analysis & Insights →", fontWeight = FontWeight.Bold)
+                            Icon(Icons.Default.PictureAsPdf, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Export SUKAM Summary PDF", fontWeight = FontWeight.Bold)
+                        }
+
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedButton(
+                                onClick = { navController.navigate("consents") },
+                                modifier = Modifier.weight(1f).height(44.dp),
+                                shape = ShapeButton
+                            ) {
+                                Icon(Icons.Default.VerifiedUser, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("Consents", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                            }
+
+                            OutlinedButton(
+                                onClick = { navController.navigate("permissions_privacy") },
+                                modifier = Modifier.weight(1f).height(44.dp),
+                                shape = ShapeButton
+                            ) {
+                                Icon(Icons.Default.Security, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("Permissions", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                            }
+
+                            OutlinedButton(
+                                onClick = { navController.navigate("profile_analysis") },
+                                modifier = Modifier.weight(1f).height(44.dp),
+                                shape = ShapeButton
+                            ) {
+                                Icon(Icons.Default.Analytics, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("Analysis", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                            }
                         }
                     }
                 }
             }
 
-            // Physical Profile & Vitals Grid
+            // ABDM / Aadhaar Identity Readiness Card (Honest, no unverified Aadhaar input)
+            item {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = ShapeCardLarge,
+                    colors = CardDefaults.cardColors(containerColor = MedPathMintLight),
+                    border = BorderStroke(1.dp, MedPathBorder)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Surface(
+                            shape = ShapeIconBox,
+                            color = MedPathMint,
+                            modifier = Modifier.size(38.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(Icons.Default.Badge, contentDescription = null, tint = MedPathPrimary)
+                            }
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("National Health ID (ABHA / Aadhaar)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                            Text(
+                                text = "Status: ${profile.abhaVerificationStatus}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MedPathTextSecondary
+                            )
+                        }
+                        TextButton(onClick = { showAbdmDialog = true }) {
+                            Text("Details", fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+
+            // Demographics & Clinical Biometrics
             item {
                 Text(
-                    text = "Health Profile & Biometrics",
-                    style = MaterialTheme.typography.titleLarge,
+                    text = "Demographics & Clinical Profile",
+                    style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold
                 )
                 Spacer(modifier = Modifier.height(8.dp))
 
                 Card(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(16.dp),
+                    shape = ShapeCardLarge,
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                 ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            InfoTile(modifier = Modifier.weight(1f), label = "Date of Birth", value = profile.dob.ifBlank { "Not set" })
                             InfoTile(modifier = Modifier.weight(1f), label = "Blood Group", value = profile.bloodGroup)
+                        }
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            InfoTile(modifier = Modifier.weight(1f), label = "Height / Weight", value = "${profile.heightCm} cm • ${profile.weightKg} kg")
                             InfoTile(modifier = Modifier.weight(1f), label = "BMI Index", value = "${profile.bmi} (${profile.bmiCategory})")
                         }
-                        Spacer(modifier = Modifier.height(12.dp))
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            InfoTile(modifier = Modifier.weight(1f), label = "Height", value = "${profile.heightCm} cm")
-                            InfoTile(modifier = Modifier.weight(1f), label = "Weight", value = "${profile.weightKg} kg")
+                            InfoTile(modifier = Modifier.weight(1f), label = "District / State", value = "${profile.district}, ${profile.state}")
+                            InfoTile(modifier = Modifier.weight(1f), label = "Continuity Score", value = "${analysis.continuityScore}/100")
                         }
-                        Spacer(modifier = Modifier.height(12.dp))
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            InfoTile(modifier = Modifier.weight(1f), label = "Primary Facility", value = profile.primaryCareFacility)
-                            InfoTile(modifier = Modifier.weight(1f), label = "Attending Doctor", value = profile.primaryPhysician)
+                        if (profile.address.isNotBlank()) {
+                            InfoTile(modifier = Modifier.fillMaxWidth(), label = "Residential Address", value = profile.address)
+                        }
+                        InfoTile(modifier = Modifier.fillMaxWidth(), label = "Primary Care Facility", value = profile.primaryCareFacility)
+                        InfoTile(modifier = Modifier.fillMaxWidth(), label = "Attending Physician", value = profile.primaryPhysician)
+                        if (profile.chronicConditions.isNotEmpty()) {
+                            InfoTile(modifier = Modifier.fillMaxWidth(), label = "Chronic Conditions", value = profile.chronicConditions.joinToString(", "))
+                        }
+                        if (profile.pastSurgeries.isNotEmpty()) {
+                            InfoTile(modifier = Modifier.fillMaxWidth(), label = "Past Surgeries", value = profile.pastSurgeries.joinToString(", "))
+                        }
+                        if (profile.currentMedicationNotes.isNotBlank()) {
+                            InfoTile(modifier = Modifier.fillMaxWidth(), label = "Current Medication Notes", value = profile.currentMedicationNotes)
                         }
                     }
                 }
             }
 
-            // Contact & Emergency Information
+            // Contact & Multiple Emergency Contacts
             item {
-                Text(
-                    text = "Contact & Emergency Information",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold
-                )
-                Spacer(modifier = Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Contact & Emergency Network", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    TextButton(onClick = { showNewContactDialog = true }) {
+                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Add ICE", fontWeight = FontWeight.Bold)
+                    }
+                }
 
                 Card(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(16.dp),
+                    shape = ShapeCardLarge,
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                 ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         DetailRow(icon = Icons.Default.Email, label = "Email Address", value = profile.email)
-                        Spacer(modifier = Modifier.height(10.dp))
-                        DetailRow(icon = Icons.Default.Phone, label = "Mobile Phone", value = profile.phone)
-                        Spacer(modifier = Modifier.height(10.dp))
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                        Spacer(modifier = Modifier.height(10.dp))
-                        DetailRow(
-                            icon = Icons.Default.ContactEmergency,
-                            label = "Emergency Contact",
-                            value = "${profile.emergencyContactName} (${profile.emergencyContactRelation}) • ${profile.emergencyContactPhone}"
-                        )
+                        DetailRow(icon = Icons.Default.Phone, label = "Mobile Number", value = profile.phone)
+                        HorizontalDivider(color = MedPathBorder)
+
+                        val contacts = profile.emergencyContacts.ifEmpty {
+                            if (profile.emergencyContactName.isNotBlank()) {
+                                listOf(
+                                    EmergencyContact(
+                                        id = "legacy",
+                                        name = profile.emergencyContactName,
+                                        relationship = profile.emergencyContactRelation,
+                                        phone = profile.emergencyContactPhone,
+                                        isPrimary = true
+                                    )
+                                )
+                            } else emptyList()
+                        }
+
+                        if (contacts.isEmpty()) {
+                            Text(
+                                text = "No emergency contacts saved yet. Add a family member or caregiver.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MedPathTextSecondary
+                            )
+                        } else {
+                            contacts.forEach { contact ->
+                                Surface(
+                                    shape = ShapeCard,
+                                    color = MedPathMintLight,
+                                    border = BorderStroke(1.dp, MedPathBorder),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(10.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(Icons.Default.ContactEmergency, contentDescription = null, tint = MedPathPrimary, modifier = Modifier.size(20.dp))
+                                        Spacer(modifier = Modifier.width(10.dp))
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                Text(contact.name, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
+                                                if (contact.isPrimary) {
+                                                    Surface(shape = ShapeTag, color = MedPathMint) {
+                                                        Text(
+                                                            "PRIMARY",
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            color = MedPathPrimary,
+                                                            fontWeight = FontWeight.Bold,
+                                                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                            Text(
+                                                "${contact.relationship} • ${contact.phone}",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MedPathTextSecondary
+                                            )
+                                        }
+                                        IconButton(onClick = { showAddContactDialog = contact }) {
+                                            Icon(Icons.Default.Edit, contentDescription = "Edit ${contact.name}", modifier = Modifier.size(18.dp))
+                                        }
+                                        IconButton(onClick = { HealthDataManager.removeEmergencyContact(contact.id) }) {
+                                            Icon(Icons.Default.DeleteOutline, contentDescription = "Delete ${contact.name}", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
 
-            // Known Allergies Section (Fully Editable)
+            // Known Allergies
             item {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -393,93 +615,37 @@ fun UserProfileScreen(navController: NavController) {
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column {
-                        Text(
-                            text = "Known Drug Allergies",
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = "${profile.allergies.size} adverse drug reactions recorded",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                        Text("Known Drug Allergies", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Text("${profile.allergies.size} active contraindications recorded", style = MaterialTheme.typography.bodySmall, color = MedPathTextSecondary)
                     }
-
-                    OutlinedButton(
-                        onClick = { showAllergiesDialog = true },
-                        shape = RoundedCornerShape(10.dp),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary)
-                    ) {
+                    OutlinedButton(onClick = { showAllergiesDialog = true }, shape = ShapeButton) {
                         Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
                         Text("Manage", fontWeight = FontWeight.Bold)
                     }
                 }
-
                 Spacer(modifier = Modifier.height(8.dp))
-
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier.padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Shield,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Text(
-                            text = "Allergies are automatically cross-checked with prescriptions and care steps to prevent adverse drug events.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(10.dp))
-
                 if (profile.allergies.isEmpty()) {
                     Surface(
-                        shape = RoundedCornerShape(12.dp),
+                        shape = ShapeCard,
                         color = MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        border = BorderStroke(1.dp, MedPathBorder),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Column(
-                            modifier = Modifier.padding(16.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            Text(
-                                text = "No drug allergies recorded",
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.Medium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Button(
-                                onClick = { showAllergiesDialog = true },
-                                shape = RoundedCornerShape(8.dp)
-                            ) {
-                                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("Add First Drug Allergy")
-                            }
-                        }
+                        Text(
+                            text = "No drug allergies recorded. Tap Manage to record adverse medication reactions.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MedPathTextSecondary,
+                            modifier = Modifier.padding(14.dp)
+                        )
                     }
                 } else {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         profile.allergies.forEach { allergy ->
                             Surface(
-                                shape = RoundedCornerShape(10.dp),
-                                color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.5f),
-                                border = BorderStroke(1.2.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.4f)),
+                                shape = ShapeCard,
+                                color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.45f),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.4f)),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Row(
@@ -487,82 +653,53 @@ fun UserProfileScreen(navController: NavController) {
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        modifier = Modifier.weight(1f)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.Warning,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.error,
-                                            modifier = Modifier.size(18.dp)
-                                        )
+                                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                                        Icon(Icons.Default.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
                                         Spacer(modifier = Modifier.width(10.dp))
-                                        Column {
-                                            Text(
-                                                text = allergy,
-                                                style = MaterialTheme.typography.bodyLarge,
-                                                fontWeight = FontWeight.Bold,
-                                                color = MaterialTheme.colorScheme.onErrorContainer
-                                            )
-                                            Text(
-                                                text = "Active Clinical Contraindication",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.error
-                                            )
-                                        }
+                                        Text(allergy, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onErrorContainer)
                                     }
-
-                                    IconButton(
-                                        onClick = { HealthDataManager.removeAllergy(allergy) },
-                                        modifier = Modifier.size(36.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.Close,
-                                            contentDescription = "Remove $allergy allergy",
-                                            tint = MaterialTheme.colorScheme.error,
-                                            modifier = Modifier.size(18.dp)
-                                        )
+                                    IconButton(onClick = { HealthDataManager.removeAllergy(allergy) }, modifier = Modifier.size(32.dp)) {
+                                        Icon(Icons.Default.Close, contentDescription = "Remove $allergy", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(16.dp))
                                     }
                                 }
                             }
-                        }
-
-                        OutlinedButton(
-                            onClick = { showAllergiesDialog = true },
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(10.dp)
-                        ) {
-                            Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Add Another Drug Allergy")
                         }
                     }
                 }
             }
 
-            // Sign Out / Switch User Action
+            // About & Sign Out
             item {
-                Spacer(modifier = Modifier.height(8.dp))
+                OutlinedButton(
+                    onClick = { navController.navigate("about_sukam") },
+                    modifier = Modifier.fillMaxWidth().height(48.dp),
+                    shape = ShapeButton
+                ) {
+                    Icon(Icons.Default.Info, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("About SUKAM (சுகம்) Platform", fontWeight = FontWeight.Bold)
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
                 OutlinedButton(
                     onClick = {
                         HealthDataManager.logout()
-                        navController.navigate("login") {
+                        navController.navigate("landing") {
                             popUpTo(0) { inclusive = true }
                         }
                     },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(52.dp),
-                    shape = RoundedCornerShape(12.dp),
+                        .height(50.dp)
+                        .testTag("sign_out_button"),
+                    shape = ShapeButton,
                     border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.error),
-                    colors = ButtonDefaults.outlinedButtonColors(
-                        contentColor = MaterialTheme.colorScheme.error
-                    )
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)
                 ) {
                     Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null, modifier = Modifier.size(20.dp))
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Sign Out of MedPath", fontWeight = FontWeight.Bold)
+                    Text("Sign Out of SUKAM", fontWeight = FontWeight.Bold)
                 }
             }
         }
@@ -573,10 +710,11 @@ fun UserProfileScreen(navController: NavController) {
 fun InfoTile(modifier: Modifier = Modifier, label: String, value: String) {
     Surface(
         modifier = modifier,
-        shape = RoundedCornerShape(10.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant
+        shape = ShapeCard,
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        border = BorderStroke(1.dp, MedPathBorder)
     ) {
-        Column(modifier = Modifier.padding(12.dp)) {
+        Column(modifier = Modifier.padding(10.dp)) {
             Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(modifier = Modifier.height(2.dp))
             Text(value, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
@@ -596,6 +734,7 @@ fun DetailRow(icon: androidx.compose.ui.graphics.vector.ImageVector, label: Stri
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun EditProfileDialog(
     currentProfile: UserProfile,
@@ -603,107 +742,189 @@ fun EditProfileDialog(
     onSave: (UserProfile) -> Unit
 ) {
     var name by remember { mutableStateOf(currentProfile.name) }
+    var dob by remember { mutableStateOf(currentProfile.dob) }
+    var gender by remember { mutableStateOf(currentProfile.gender) }
+    var bloodGroup by remember { mutableStateOf(currentProfile.bloodGroup) }
     var phone by remember { mutableStateOf(currentProfile.phone) }
     var email by remember { mutableStateOf(currentProfile.email) }
+    var district by remember { mutableStateOf(currentProfile.district) }
+    var address by remember { mutableStateOf(currentProfile.address) }
+    var height by remember { mutableStateOf(currentProfile.heightCm.toString()) }
     var weight by remember { mutableStateOf(currentProfile.weightKg.toString()) }
-    var emergencyName by remember { mutableStateOf(currentProfile.emergencyContactName) }
-    var emergencyPhone by remember { mutableStateOf(currentProfile.emergencyContactPhone) }
-    var allergiesText by remember { mutableStateOf(currentProfile.allergies.joinToString(", ")) }
+    var conditionsText by remember { mutableStateOf(currentProfile.chronicConditions.joinToString(", ")) }
+    var surgeriesText by remember { mutableStateOf(currentProfile.pastSurgeries.joinToString(", ")) }
+    var medNotes by remember { mutableStateOf(currentProfile.currentMedicationNotes) }
+    var facility by remember { mutableStateOf(currentProfile.primaryCareFacility) }
+    var physician by remember { mutableStateOf(currentProfile.primaryPhysician) }
+    var districtExpanded by remember { mutableStateOf(false) }
+    var confirmStep by remember { mutableStateOf(false) }
+
+    if (confirmStep) {
+        AlertDialog(
+            onDismissRequest = { confirmStep = false },
+            shape = ShapeDialog,
+            title = { Text("Confirm Clinical Profile Update", fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    "Saving changes updates your SUKAM Patient Profile, calculated age, and clinical context used by reminders and AI safety checks.",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val updated = currentProfile.copy(
+                            name = name.trim().ifBlank { currentProfile.name },
+                            dob = dob.trim(),
+                            age = SecurityUtils.calculateAgeFromDob(dob) ?: currentProfile.age,
+                            gender = gender,
+                            bloodGroup = bloodGroup,
+                            phone = phone.trim(),
+                            email = email.trim(),
+                            district = district,
+                            address = address.trim(),
+                            heightCm = height.toIntOrNull() ?: currentProfile.heightCm,
+                            weightKg = weight.toDoubleOrNull() ?: currentProfile.weightKg,
+                            chronicConditions = conditionsText.split(",").map { it.trim() }.filter { it.isNotBlank() },
+                            pastSurgeries = surgeriesText.split(",").map { it.trim() }.filter { it.isNotBlank() },
+                            currentMedicationNotes = medNotes.trim(),
+                            primaryCareFacility = facility.trim(),
+                            primaryPhysician = physician.trim()
+                        )
+                        onSave(updated)
+                    },
+                    shape = ShapeButton
+                ) {
+                    Text("Confirm & Save", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmStep = false }) { Text("Back") }
+            }
+        )
+    } else {
+        AlertDialog(
+            onDismissRequest = onDismiss,
+            shape = ShapeDialog,
+            title = { Text("Edit SUKAM Profile", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 460.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Full Name") }, shape = ShapeInput, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = dob, onValueChange = { dob = it }, label = { Text("Date of Birth (DD/MM/YYYY)") }, shape = ShapeInput, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = phone, onValueChange = { phone = it }, label = { Text("Mobile Phone") }, shape = ShapeInput, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = email, onValueChange = { email = it }, label = { Text("Email Address") }, shape = ShapeInput, modifier = Modifier.fillMaxWidth())
+
+                    ExposedDropdownMenuBox(expanded = districtExpanded, onExpandedChange = { districtExpanded = it }) {
+                        OutlinedTextField(
+                            value = district,
+                            onValueChange = {},
+                            readOnly = true,
+                            label = { Text("Tamil Nadu District") },
+                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = districtExpanded) },
+                            modifier = Modifier.menuAnchor().fillMaxWidth(),
+                            shape = ShapeInput
+                        )
+                        ExposedDropdownMenu(expanded = districtExpanded, onDismissRequest = { districtExpanded = false }) {
+                            TamilNaduDirectory.districts.forEach { d ->
+                                DropdownMenuItem(text = { Text(d) }, onClick = { district = d; districtExpanded = false })
+                            }
+                        }
+                    }
+
+                    OutlinedTextField(value = address, onValueChange = { address = it }, label = { Text("Address") }, shape = ShapeInput, modifier = Modifier.fillMaxWidth())
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(value = height, onValueChange = { height = it }, label = { Text("Height (cm)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), shape = ShapeInput, modifier = Modifier.weight(1f))
+                        OutlinedTextField(value = weight, onValueChange = { weight = it }, label = { Text("Weight (kg)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), shape = ShapeInput, modifier = Modifier.weight(1f))
+                    }
+                    OutlinedTextField(value = bloodGroup, onValueChange = { bloodGroup = it }, label = { Text("Blood Group") }, shape = ShapeInput, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = conditionsText, onValueChange = { conditionsText = it }, label = { Text("Chronic Conditions (comma-separated)") }, shape = ShapeInput, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = surgeriesText, onValueChange = { surgeriesText = it }, label = { Text("Past Surgeries (comma-separated)") }, shape = ShapeInput, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = medNotes, onValueChange = { medNotes = it }, label = { Text("Medication Notes") }, shape = ShapeInput, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = facility, onValueChange = { facility = it }, label = { Text("Primary Care Facility") }, shape = ShapeInput, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = physician, onValueChange = { physician = it }, label = { Text("Attending Physician") }, shape = ShapeInput, modifier = Modifier.fillMaxWidth())
+                }
+            },
+            confirmButton = {
+                Button(onClick = { confirmStep = true }, shape = ShapeButton, modifier = Modifier.height(48.dp)) {
+                    Text("Review & Save", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = onDismiss, modifier = Modifier.height(48.dp)) { Text("Cancel") }
+            }
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun EmergencyContactDialog(
+    existing: EmergencyContact?,
+    onDismiss: () -> Unit,
+    onSave: (EmergencyContact) -> Unit
+) {
+    var name by remember { mutableStateOf(existing?.name ?: "") }
+    var phone by remember { mutableStateOf(existing?.phone ?: "") }
+    var relationship by remember { mutableStateOf(existing?.relationship ?: TamilNaduDirectory.emergencyRelationships.first()) }
+    var isPrimary by remember { mutableStateOf(existing?.isPrimary ?: true) }
+    var relExpanded by remember { mutableStateOf(false) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = {
-            Text("Edit Patient Profile", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
-        },
+        shape = ShapeDialog,
+        title = { Text(if (existing == null) "Add Emergency Contact" else "Edit Emergency Contact", fontWeight = FontWeight.Bold) },
         text = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 4.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    label = { Text("Full Name") },
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(10.dp)
-                )
-                OutlinedTextField(
-                    value = phone,
-                    onValueChange = { phone = it },
-                    label = { Text("Phone Number") },
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(10.dp)
-                )
-                OutlinedTextField(
-                    value = email,
-                    onValueChange = { email = it },
-                    label = { Text("Email Address") },
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(10.dp)
-                )
-                OutlinedTextField(
-                    value = weight,
-                    onValueChange = { weight = it },
-                    label = { Text("Weight (kg)") },
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(10.dp)
-                )
-                OutlinedTextField(
-                    value = allergiesText,
-                    onValueChange = { allergiesText = it },
-                    label = { Text("Drug Allergies (comma-separated)") },
-                    placeholder = { Text("e.g. Penicillin, Sulfa drugs") },
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(10.dp)
-                )
-                OutlinedTextField(
-                    value = emergencyName,
-                    onValueChange = { emergencyName = it },
-                    label = { Text("Emergency Contact Name") },
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(10.dp)
-                )
-                OutlinedTextField(
-                    value = emergencyPhone,
-                    onValueChange = { emergencyPhone = it },
-                    label = { Text("Emergency Contact Phone") },
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(10.dp)
-                )
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Contact Name *") }, shape = ShapeInput, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = phone, onValueChange = { phone = it }, label = { Text("Mobile Phone *") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone), shape = ShapeInput, modifier = Modifier.fillMaxWidth())
+                ExposedDropdownMenuBox(expanded = relExpanded, onExpandedChange = { relExpanded = it }) {
+                    OutlinedTextField(
+                        value = relationship,
+                        onValueChange = {},
+                        readOnly = true,
+                        label = { Text("Relationship") },
+                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = relExpanded) },
+                        modifier = Modifier.menuAnchor().fillMaxWidth(),
+                        shape = ShapeInput
+                    )
+                    ExposedDropdownMenu(expanded = relExpanded, onDismissRequest = { relExpanded = false }) {
+                        TamilNaduDirectory.emergencyRelationships.forEach { rel ->
+                            DropdownMenuItem(text = { Text(rel) }, onClick = { relationship = rel; relExpanded = false })
+                        }
+                    }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(checked = isPrimary, onCheckedChange = { isPrimary = it })
+                    Text("Set as primary ICE contact", style = MaterialTheme.typography.bodyMedium)
+                }
             }
         },
         confirmButton = {
             Button(
+                enabled = name.isNotBlank() && phone.isNotBlank(),
                 onClick = {
-                    val parsedWeight = weight.toDoubleOrNull() ?: currentProfile.weightKg
-                    val parsedAllergies = allergiesText
-                        .split(",")
-                        .map { it.trim() }
-                        .filter { it.isNotBlank() }
-
-                    val updated = currentProfile.copy(
-                        name = name.trim(),
-                        phone = phone.trim(),
-                        email = email.trim(),
-                        weightKg = parsedWeight,
-                        allergies = parsedAllergies,
-                        emergencyContactName = emergencyName.trim(),
-                        emergencyContactPhone = emergencyPhone.trim()
+                    onSave(
+                        EmergencyContact(
+                            id = existing?.id ?: "ec_${UUID.randomUUID().toString().take(8)}",
+                            name = name.trim(),
+                            relationship = relationship,
+                            phone = SecurityUtils.normalizePhone(phone),
+                            isPrimary = isPrimary
+                        )
                     )
-                    onSave(updated)
                 },
-                modifier = Modifier.height(48.dp)
+                shape = ShapeButton
             ) {
-                Text("Save Changes", fontWeight = FontWeight.Bold)
+                Text("Save Contact", fontWeight = FontWeight.Bold)
             }
         },
-        dismissButton = {
-            TextButton(onClick = onDismiss, modifier = Modifier.height(48.dp)) {
-                Text("Cancel")
-            }
-        }
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
     )
 }
 
@@ -715,58 +936,39 @@ fun ManageAllergiesDialog(
     onRemoveAllergy: (String) -> Unit
 ) {
     var newAllergyName by remember { mutableStateOf("") }
-    var selectedReaction by remember { mutableStateOf("Rash / Hives") }
-
     val commonAllergies = listOf(
-        "Penicillin",
-        "Sulfa drugs",
-        "Aspirin",
-        "Ibuprofen (NSAIDs)",
-        "Amoxicillin",
-        "Codeine",
-        "Contrast Dye",
-        "Ciprofloxacin",
-        "Cephalosporins"
+        "Penicillin", "Sulfa drugs", "Aspirin",
+        "Ibuprofen (NSAIDs)", "Amoxicillin", "Codeine",
+        "Contrast Dye", "Ciprofloxacin", "Cephalosporins"
     )
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        shape = ShapeDialog,
         title = {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    imageVector = Icons.Default.Warning,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.size(24.dp)
-                )
+                Icon(Icons.Default.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(24.dp))
                 Spacer(modifier = Modifier.width(8.dp))
                 Text("Manage Drug Allergies", fontWeight = FontWeight.Bold)
             }
         },
         text = {
             Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 4.dp),
+                modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Text(
-                    text = "Ensure all medications causing allergic or adverse reactions are logged so MedPath can flag safety warnings.",
+                    text = "Log medications causing adverse reactions so SUKAM safety guards can alert you automatically.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-
-                // Input field for custom allergy
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
+                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     OutlinedTextField(
                         value = newAllergyName,
                         onValueChange = { newAllergyName = it },
                         placeholder = { Text("e.g. Erythromycin (Rash)") },
                         modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(10.dp),
+                        shape = ShapeInput,
                         singleLine = true
                     )
                     Spacer(modifier = Modifier.width(8.dp))
@@ -778,106 +980,43 @@ fun ManageAllergiesDialog(
                             }
                         },
                         enabled = newAllergyName.isNotBlank(),
-                        shape = RoundedCornerShape(10.dp)
+                        shape = ShapeButton
+                    ) { Text("Add") }
+                }
+
+                val available = commonAllergies.filter { c -> currentAllergies.none { it.contains(c, ignoreCase = true) } }.take(6)
+                if (available.isNotEmpty()) {
+                    Text("Quick Add Common Allergens:", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                    available.chunked(2).forEach { pair ->
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            pair.forEach { allergen ->
+                                FilterChip(
+                                    selected = false,
+                                    onClick = { onAddAllergy(allergen) },
+                                    label = { Text("+ $allergen", style = MaterialTheme.typography.labelSmall) }
+                                )
+                            }
+                        }
+                    }
+                }
+
+                HorizontalDivider(color = MedPathBorder)
+                Text("Current Active Allergies (${currentAllergies.size}):", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                currentAllergies.forEach { allergy ->
+                    Surface(
+                        shape = ShapeCard,
+                        color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.5f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.4f)),
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text("Add")
-                    }
-                }
-
-                // Quick-add popular suggestions
-                Text(
-                    text = "Quick Add Common Allergens:",
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.Bold
-                )
-
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    val availableSuggestions = commonAllergies.filter { candidate ->
-                        !currentAllergies.any { it.contains(candidate, ignoreCase = true) }
-                    }.take(6)
-
-                    if (availableSuggestions.isEmpty()) {
-                        Text("All common allergens logged.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    } else {
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            availableSuggestions.take(2).forEach { allergen ->
-                                FilterChip(
-                                    selected = false,
-                                    onClick = { onAddAllergy(allergen) },
-                                    label = { Text("+ $allergen", style = MaterialTheme.typography.labelSmall) }
-                                )
-                            }
-                        }
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            availableSuggestions.drop(2).take(2).forEach { allergen ->
-                                FilterChip(
-                                    selected = false,
-                                    onClick = { onAddAllergy(allergen) },
-                                    label = { Text("+ $allergen", style = MaterialTheme.typography.labelSmall) }
-                                )
-                            }
-                        }
-                        if (availableSuggestions.size > 4) {
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                availableSuggestions.drop(4).take(2).forEach { allergen ->
-                                    FilterChip(
-                                        selected = false,
-                                        onClick = { onAddAllergy(allergen) },
-                                        label = { Text("+ $allergen", style = MaterialTheme.typography.labelSmall) }
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-
-                // Currently active allergies
-                Text(
-                    text = "Current Active Allergies (${currentAllergies.size}):",
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.Bold
-                )
-
-                if (currentAllergies.isEmpty()) {
-                    Text(
-                        text = "None recorded. Tap suggestions above or enter a drug name.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                } else {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        currentAllergies.forEach { allergy ->
-                            Surface(
-                                shape = RoundedCornerShape(8.dp),
-                                color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.5f),
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.4f)),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Text(
-                                        text = allergy,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onErrorContainer
-                                    )
-                                    IconButton(
-                                        onClick = { onRemoveAllergy(allergy) },
-                                        modifier = Modifier.size(28.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.Delete,
-                                            contentDescription = "Delete $allergy",
-                                            tint = MaterialTheme.colorScheme.error,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                    }
-                                }
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(allergy, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onErrorContainer)
+                            IconButton(onClick = { onRemoveAllergy(allergy) }, modifier = Modifier.size(28.dp)) {
+                                Icon(Icons.Default.Delete, contentDescription = "Delete $allergy", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(16.dp))
                             }
                         }
                     }
@@ -885,7 +1024,7 @@ fun ManageAllergiesDialog(
             }
         },
         confirmButton = {
-            Button(onClick = onDismiss, modifier = Modifier.height(48.dp)) {
+            Button(onClick = onDismiss, shape = ShapeButton, modifier = Modifier.height(48.dp)) {
                 Text("Done", fontWeight = FontWeight.Bold)
             }
         }

@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "MedPath"
+rootProject.name = "SUKAM"
 
 include(":app")

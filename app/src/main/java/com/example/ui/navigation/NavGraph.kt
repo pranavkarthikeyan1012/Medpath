@@ -20,7 +20,7 @@ import androidx.navigation.compose.rememberNavController
 import com.example.ui.screens.*
 
 @Composable
-fun MedPathApp() {
+fun SukamApp() {
     val navController = rememberNavController()
     val navBackStackEntry = navController.currentBackStackEntryAsState()
     val currentRoute = navBackStackEntry.value?.destination?.route
@@ -38,7 +38,7 @@ fun MedPathApp() {
                     animationSpec = tween(250, easing = FastOutSlowInEasing)
                 ) + fadeOut(animationSpec = tween(200))
             ) {
-                MedPathBottomNavigation(navController = navController, currentRoute = currentRoute)
+                SukamBottomNavigation(navController = navController, currentRoute = currentRoute)
             }
         }
     ) { innerPadding ->
@@ -78,6 +78,8 @@ fun MedPathApp() {
             composable("landing") { LandingScreen(navController) }
             composable("login") { LoginScreen(navController) }
             composable("dashboard") { DashboardScreen(navController) }
+            composable("my_health") { MyHealthHubScreen(navController) }
+            composable("healthcare") { HealthcareHubScreen(navController) }
             composable("profile") { UserProfileScreen(navController) }
             composable("profile_analysis") { ProfileAnalysisScreen(navController) }
             composable("medications") { MedicationTrackerScreen(navController) }
@@ -92,7 +94,15 @@ fun MedPathApp() {
             composable("symptom_checker") { SymptomCheckerScreen(navController) }
             composable("ocr_scanner") { OcrScannerScreen(navController) }
             composable("ai_chat") { AiChatbotScreen(navController) }
+            composable("dietary") { DietaryNutritionScreen(navController) }
+            composable("consents") { ConsentManagementScreen(navController) }
+            composable("permissions_privacy") { PermissionsPrivacyScreen(navController) }
+            composable("about_sukam") { AboutSukamScreen(navController) }
         }
     }
 }
 
+@Composable
+fun MedPathApp() {
+    SukamApp()
+}

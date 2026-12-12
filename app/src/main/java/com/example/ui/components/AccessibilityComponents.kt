@@ -34,7 +34,7 @@ fun AccessibilityTopBarAction(
             containerColor = MaterialTheme.colorScheme.primaryContainer,
             contentColor = MaterialTheme.colorScheme.onPrimaryContainer
         ),
-        shape = RoundedCornerShape(12.dp),
+        shape = com.example.ui.theme.ShapeButton,
         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
     ) {
         Icon(
@@ -59,10 +59,10 @@ fun AccessibilityDialog(
 
     Dialog(onDismissRequest = onDismissRequest) {
         Surface(
-            shape = RoundedCornerShape(20.dp),
+            shape = com.example.ui.theme.ShapeDialog,
             color = MaterialTheme.colorScheme.surface,
             tonalElevation = 8.dp,
-            border = BorderStroke(2.dp, MaterialTheme.colorScheme.outlineVariant),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(vertical = 16.dp)
@@ -139,9 +139,9 @@ fun AccessibilityDialog(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
+                        .clip(com.example.ui.theme.ShapeCard)
                         .background(MaterialTheme.colorScheme.surfaceVariant)
-                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
+                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, com.example.ui.theme.ShapeCard)
                         .padding(14.dp)
                 ) {
                     Column {
@@ -172,8 +172,8 @@ fun AccessibilityDialog(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
+                        .clip(com.example.ui.theme.ShapeCard)
+                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, com.example.ui.theme.ShapeCard)
                         .padding(horizontal = 14.dp, vertical = 8.dp)
                 ) {
                     Icon(
@@ -208,7 +208,7 @@ fun AccessibilityDialog(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(52.dp),
-                    shape = RoundedCornerShape(12.dp)
+                    shape = com.example.ui.theme.ShapeButton
                 ) {
                     Text(
                         text = "Done",

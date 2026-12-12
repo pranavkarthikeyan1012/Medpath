@@ -61,6 +61,9 @@
             android:name=".notifications.MedicationReminderReceiver"
             android:exported="false">
             <intent-filter>
+                <action android:name="com.example.sukam.ACTION_MEDICATION_ALARM" />
+                <action android:name="com.example.sukam.ACTION_MARK_TAKEN" />
+                <action android:name="com.example.sukam.ACTION_SNOOZE" />
                 <action android:name="com.example.medpath.ACTION_MEDICATION_ALARM" />
                 <action android:name="com.example.medpath.ACTION_MARK_TAKEN" />
                 <action android:name="com.example.medpath.ACTION_SNOOZE" />

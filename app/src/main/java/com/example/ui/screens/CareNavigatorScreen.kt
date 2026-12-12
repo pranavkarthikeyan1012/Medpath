@@ -1,39 +1,58 @@
 package com.example.ui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Emergency
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
-import com.example.data.MockData
+import com.example.data.HealthDataManager
 import com.example.ui.components.AccessibilityDialog
 import com.example.ui.components.AccessibilityTopBarAction
+import com.example.ui.components.DemoDataBadge
+import com.example.ui.theme.*
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CareNavigatorScreen(navController: NavController) {
-    val suggestion = MockData.careSuggestion
+    val profile by HealthDataManager.userProfile.collectAsStateWithLifecycle()
+    val facilities by HealthDataManager.facilities.collectAsStateWithLifecycle()
+    val events by HealthDataManager.medicalEvents.collectAsStateWithLifecycle()
+    val appointments by HealthDataManager.appointments.collectAsStateWithLifecycle()
     var showAccessibilityDialog by remember { mutableStateOf(false) }
+
+    val primaryFacility = facilities.firstOrNull { it.isRecommendedEmergency }
+        ?: facilities.firstOrNull()
+    val nextVisit = appointments.firstOrNull { !it.isCompleted }
 
     if (showAccessibilityDialog) {
         AccessibilityDialog(onDismissRequest = { showAccessibilityDialog = false })
     }
 
     Scaffold(
+        containerColor = MedPathMintLight,
         topBar = {
             TopAppBar(
-                title = { Text("Care Navigator", fontWeight = FontWeight.Bold) },
+                title = {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("SUKAM Care Navigator", fontWeight = FontWeight.Bold, color = MedPathTextPrimary)
+                        if (profile.isDemoAccount) {
+                            Spacer(modifier = Modifier.width(8.dp))
+                            DemoDataBadge()
+                        }
+                    }
+                },
                 navigationIcon = {
                     if (navController.previousBackStackEntry != null) {
                         IconButton(onClick = { navController.navigateUp() }) {
@@ -42,101 +61,138 @@ fun CareNavigatorScreen(navController: NavController) {
                     }
                 },
                 actions = {
-                    AccessibilityTopBarAction(
-                        onOpenDialog = { showAccessibilityDialog = true }
-                    )
-                }
+                    AccessibilityTopBarAction(onOpenDialog = { showAccessibilityDialog = true })
+                },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.White)
             )
         }
     ) { padding ->
         LazyColumn(
-            modifier = Modifier.fillMaxSize().padding(padding).padding(16.dp),
-            contentPadding = PaddingValues(bottom = 24.dp)
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .padding(16.dp),
+            contentPadding = PaddingValues(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             item {
-                Text("Suggested Care Destination", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                Spacer(modifier = Modifier.height(16.dp))
-                
-                Card(
+                Text("Suggested Care Destination", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = MedPathTextPrimary)
+                Spacer(modifier = Modifier.height(8.dp))
+
+                Surface(
                     modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
-                    shape = RoundedCornerShape(16.dp)
+                    color = MedPathMint,
+                    border = BorderStroke(1.dp, MedPathBorder),
+                    shape = ShapeCardLarge
                 ) {
                     Column(modifier = Modifier.padding(16.dp)) {
-                        Text(suggestion.department, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-                        Text(suggestion.facility.name, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                        Text(
+                            text = nextVisit?.specialty ?: "General & Specialty Outpatient Care",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = MedPathPrimary
+                        )
+                        Text(
+                            text = nextVisit?.facilityName ?: primaryFacility?.name ?: profile.primaryCareFacility.ifBlank { "Nearest Tamil Nadu Govt Hospital" },
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MedPathTextPrimary
+                        )
                         Spacer(modifier = Modifier.height(8.dp))
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Filled.LocationOn, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Icon(Icons.Filled.LocationOn, contentDescription = null, modifier = Modifier.size(16.dp), tint = MedPathPrimary)
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("${suggestion.facility.distanceKm} km • ${suggestion.facility.type}")
+                            Text(
+                                text = if (primaryFacility != null) "${primaryFacility.distanceKm} km • ${primaryFacility.type}" else "${profile.district}, ${profile.state}",
+                                color = MedPathTextSecondary
+                            )
                         }
                     }
                 }
-                Spacer(modifier = Modifier.height(24.dp))
             }
 
             item {
-                Text("Why Was This Suggested?", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Text("Why Was This Suggested?", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MedPathTextPrimary)
                 Spacer(modifier = Modifier.height(8.dp))
-                Card(
+                Surface(
                     modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-                    shape = RoundedCornerShape(16.dp)
+                    color = Color.White,
+                    border = BorderStroke(1.dp, MedPathBorder),
+                    shape = ShapeCardLarge
                 ) {
                     Column(modifier = Modifier.padding(16.dp)) {
-                        suggestion.relevantHistory.forEach { reason ->
-                            Row(modifier = Modifier.padding(bottom = 8.dp)) {
-                                Icon(Icons.Filled.Info, contentDescription = null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+                        val reasons = buildList {
+                            if (profile.chronicConditions.isNotEmpty()) {
+                                add("Active clinical conditions: ${profile.chronicConditions.joinToString(", ")}")
+                            }
+                            events.take(2).forEach { add("${it.date}: ${it.finding}") }
+                            if (isEmpty()) add("Routine preventive care continuity in ${profile.district}, Tamil Nadu")
+                        }
+                        reasons.forEach { reason ->
+                            Row(modifier = Modifier.padding(bottom = 8.dp), verticalAlignment = Alignment.Top) {
+                                Icon(Icons.Filled.Info, contentDescription = null, modifier = Modifier.size(18.dp), tint = MedPathPrimary)
                                 Spacer(modifier = Modifier.width(8.dp))
-                                Text(reason, style = MaterialTheme.typography.bodyMedium)
+                                Text(reason, style = MaterialTheme.typography.bodyMedium, color = MedPathTextPrimary)
                             }
                         }
-                        HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
-                        Text("Facility capability matches your recent findings.", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
                     }
                 }
-                Spacer(modifier = Modifier.height(24.dp))
             }
 
             item {
-                Text("Documents to Carry", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Text("Documents & Preparation", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MedPathTextPrimary)
                 Spacer(modifier = Modifier.height(8.dp))
-                suggestion.documentsToCarry.forEach { doc ->
-                    Text("• $doc", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(bottom = 4.dp))
+                val docs = nextVisit?.preparationChecklist?.takeIf { it.isNotEmpty() } ?: listOf(
+                    "SUKAM Patient ID (${profile.id})",
+                    "Recent lab findings and active medication list",
+                    "Known allergy note: ${profile.allergies.ifEmpty { listOf("None") }.joinToString(", ")}"
+                )
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    color = Color.White,
+                    border = BorderStroke(1.dp, MedPathBorder),
+                    shape = ShapeCard
+                ) {
+                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        docs.forEach { doc ->
+                            Text("- $doc", style = MaterialTheme.typography.bodyMedium, color = MedPathTextPrimary)
+                        }
+                    }
                 }
-                Spacer(modifier = Modifier.height(32.dp))
             }
 
             item {
-                Card(
+                Surface(
                     modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
+                    color = MedPathWarningBg,
+                    border = BorderStroke(1.dp, MedPathWarningBorder),
+                    shape = ShapeCard
                 ) {
                     Text(
-                        "This is an AI-assisted care-navigation suggestion and should be confirmed with a qualified healthcare professional.",
-                        modifier = Modifier.padding(16.dp),
+                        "Care navigation suggestions are informational and should be confirmed with a licensed healthcare professional.",
+                        modifier = Modifier.padding(14.dp),
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onErrorContainer
+                        color = MedPathWarningText
                     )
                 }
-                Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(12.dp))
                 FilledTonalButton(
                     onClick = { navController.navigate("emergency_hospitals") },
-                    modifier = Modifier.fillMaxWidth().height(52.dp),
-                    shape = RoundedCornerShape(12.dp)
+                    modifier = Modifier.fillMaxWidth().height(48.dp),
+                    shape = ShapeButton
                 ) {
-                    Icon(Icons.Default.Emergency, contentDescription = null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.error)
+                    Icon(Icons.Default.Emergency, contentDescription = null, modifier = Modifier.size(18.dp), tint = Color(0xFFDC2626))
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Emergency Care & Live Bed Availability", fontWeight = FontWeight.Bold)
+                    Text("Emergency Hospitals & Beds", fontWeight = FontWeight.Bold)
                 }
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(8.dp))
                 Button(
                     onClick = { navController.navigate("facilities") },
-                    modifier = Modifier.fillMaxWidth().height(52.dp),
-                    shape = RoundedCornerShape(12.dp)
+                    modifier = Modifier.fillMaxWidth().height(48.dp),
+                    shape = ShapeButton,
+                    colors = ButtonDefaults.buttonColors(containerColor = MedPathPrimary)
                 ) {
-                    Text("View All Facilities Directory")
+                    Text("Explore Tamil Nadu Facilities", fontWeight = FontWeight.Bold)
                 }
             }
         }

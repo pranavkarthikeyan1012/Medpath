@@ -28,7 +28,8 @@ class MedicationReminderReceiver : BroadcastReceiver() {
         val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 
         when (action) {
-            MedicationNotificationManager.ACTION_MEDICATION_ALARM -> {
+            MedicationNotificationManager.ACTION_MEDICATION_ALARM,
+            MedicationNotificationManager.LEGACY_ACTION_MEDICATION_ALARM -> {
                 CoroutineScope(Dispatchers.IO).launch {
                     val med = repository.getMedicationById(medId)
                     // Only alert if reminder is enabled and not already taken
@@ -49,7 +50,8 @@ class MedicationReminderReceiver : BroadcastReceiver() {
                 }
             }
 
-            MedicationNotificationManager.ACTION_MARK_TAKEN -> {
+            MedicationNotificationManager.ACTION_MARK_TAKEN,
+            MedicationNotificationManager.LEGACY_ACTION_MARK_TAKEN -> {
                 // Dismiss notification
                 notificationManager.cancel(medId.hashCode())
 
@@ -59,10 +61,11 @@ class MedicationReminderReceiver : BroadcastReceiver() {
                     repository.toggleTaken(medId, true, "Today at scheduled time")
                 }
 
-                Toast.makeText(context, "✓ Marked $medName as taken", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, "Marked $medName as taken", Toast.LENGTH_SHORT).show()
             }
 
-            MedicationNotificationManager.ACTION_SNOOZE -> {
+            MedicationNotificationManager.ACTION_SNOOZE,
+            MedicationNotificationManager.LEGACY_ACTION_SNOOZE -> {
                 // Dismiss notification
                 notificationManager.cancel(medId.hashCode())
 

@@ -11,9 +11,15 @@ import android.graphics.Typeface
 import android.graphics.pdf.PdfDocument
 import android.net.Uri
 import android.widget.Toast
+import android.os.Build
+import android.os.Environment
+import android.content.ContentValues
+import android.provider.MediaStore
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ContentCopy
@@ -22,7 +28,7 @@ import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -58,16 +64,17 @@ object PdfExporter {
 
         val timestamp = SimpleDateFormat("dd MMMM yyyy, hh:mm a", Locale.getDefault()).format(Date())
         val safeName = profile.name.replace(" ", "_")
-        val fileName = "MedPath_Medical_Summary_${safeName}.pdf"
+        val fileName = "SUKAM_Medical_Summary_${safeName}.pdf"
 
         // Build comprehensive formatted text version as guaranteed accessible format
         val textSummary = buildString {
             appendLine("==================================================")
-            appendLine("MEDPATH CONTINUOUS CARE CLINICAL SUMMARY")
+            appendLine("SUKAM (சுகம்) UNIFIED DIGITAL HEALTH SUMMARY")
             appendLine("==================================================")
             appendLine("Generated: $timestamp")
-            appendLine("Patient ID: ${profile.id}")
+            appendLine("SUKAM Patient ID: ${profile.id}")
             appendLine("Patient Name: ${profile.name} (${profile.age}y / ${profile.gender})")
+            appendLine("District: ${profile.district}, ${profile.state}")
             appendLine("Blood Group: ${profile.bloodGroup}")
             appendLine("Emergency Contact: ${profile.emergencyContactName} (${profile.emergencyContactRelation}) - ${profile.emergencyContactPhone}")
             appendLine("Primary Physician: ${profile.primaryPhysician} (${profile.primaryCareFacility})")
@@ -99,7 +106,7 @@ object PdfExporter {
                 appendLine("    Findings: ${ev.finding}")
             }
             appendLine("==================================================")
-            appendLine("Confidential Medical Profile • Verified by MedPath System")
+            appendLine("Confidential Medical Profile • SUKAM Unified Digital Healthcare Platform")
         }
 
         try {
@@ -163,7 +170,7 @@ object PdfExporter {
 
             // Draw Header Banner
             canvas.drawRect(25f, 20f, pageWidth - 25f, 70f, bgBannerPaint)
-            canvas.drawText("MedPath — Continuous Care Clinical Summary", 35f, 42f, titlePaint)
+            canvas.drawText("SUKAM — Unified Digital Health Summary", 35f, 42f, titlePaint)
             canvas.drawText("Generated on: $timestamp • Patient ID: ${profile.id} • Blood Group: ${profile.bloodGroup}", 35f, 58f, subtitlePaint)
 
             var y = 88f
@@ -234,7 +241,7 @@ object PdfExporter {
 
             // Footer
             canvas.drawLine(30f, pageHeight - 35f, pageWidth - 30f, pageHeight - 35f, linePaint)
-            canvas.drawText("Confidential Medical Document • MedPath Digital Healthcare System • Verified Patient Record", 30f, pageHeight - 22f, subtitlePaint)
+            canvas.drawText("Confidential Medical Document • SUKAM Digital Healthcare Platform • Patient-Controlled Record", 30f, pageHeight - 22f, subtitlePaint)
 
             pdfDocument.finishPage(page)
 
@@ -297,11 +304,11 @@ object PdfExporter {
     ): PdfExportResult {
         val timeStamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())
         val safeDocName = doc.title.replace(Regex("[^a-zA-Z0-9_-]"), "_").take(24)
-        val fileName = "MedPath_${safeDocName}_$timeStamp.pdf"
+        val fileName = "SUKAM_${safeDocName}_$timeStamp.pdf"
 
         val textSummary = buildString {
             appendLine("==================================================")
-            appendLine("MEDPATH VERIFIED CLINICAL DOCUMENT")
+            appendLine("SUKAM VERIFIED CLINICAL DOCUMENT")
             appendLine("==================================================")
             appendLine("Document Type: ${doc.documentType}")
             appendLine("Title: ${doc.title}")
@@ -331,7 +338,7 @@ object PdfExporter {
                 appendLine()
             }
             if (doc.allergyWarnings.isNotEmpty()) {
-                appendLine("⚠️ ALLERGY PRECAUTIONS:")
+                appendLine("ALERT - ALLERGY PRECAUTIONS:")
                 doc.allergyWarnings.forEach { appendLine("! $it") }
                 appendLine()
             }
@@ -340,7 +347,7 @@ object PdfExporter {
                 appendLine(doc.doctorAdvice)
             }
             appendLine("==================================================")
-            appendLine("Generated by MedPath Digital Health Continuity System")
+            appendLine("Generated by SUKAM Digital Healthcare Platform")
         }
 
         try {
@@ -384,8 +391,8 @@ object PdfExporter {
             }
 
             // Top Header Bar
-            canvas.drawRect(0f, 0f, pageWidth.toFloat(), 55f, Paint().apply { color = Color.rgb(24, 75, 135) })
-            canvas.drawText("MEDPATH • VERIFIED PATIENT CLINICAL DOCUMENT", 25f, 34f, Paint().apply {
+            canvas.drawRect(0f, 0f, pageWidth.toFloat(), 55f, Paint().apply { color = Color.rgb(8, 100, 63) })
+            canvas.drawText("SUKAM • PATIENT CLINICAL DOCUMENT", 25f, 34f, Paint().apply {
                 color = Color.WHITE
                 textSize = 15f
                 typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
@@ -457,7 +464,7 @@ object PdfExporter {
 
             // Footer
             canvas.drawLine(25f, pageHeight - 35f, pageWidth - 25f, pageHeight - 35f, linePaint)
-            canvas.drawText("Confidential • Extracted via MedPath OCR • Verified Clinical Record", 25f, pageHeight - 20f, Paint().apply {
+            canvas.drawText("Confidential • Extracted via SUKAM OCR • Patient Health Record", 25f, pageHeight - 20f, Paint().apply {
                 color = Color.GRAY
                 textSize = 9f
                 isAntiAlias = true
@@ -513,42 +520,74 @@ object PdfExporter {
     }
 
     fun savePdfToDownloads(context: Context, result: PdfExportResult): Boolean {
+        if (result.file == null || !result.file.exists()) {
+            Toast.makeText(context, "Document prepared in application storage.", Toast.LENGTH_SHORT).show()
+            return false
+        }
         return try {
-            if (result.file != null && result.file.exists()) {
-                val downloadsDir = android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS)
-                if (!downloadsDir.exists()) downloadsDir.mkdirs()
-                val targetFile = File(downloadsDir, result.fileName)
-                result.file.copyTo(targetFile, overwrite = true)
-                Toast.makeText(context, "✅ PDF saved to Downloads: ${result.fileName}", Toast.LENGTH_LONG).show()
-                true
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val contentValues = ContentValues().apply {
+                    put(MediaStore.MediaColumns.DISPLAY_NAME, result.fileName)
+                    put(MediaStore.MediaColumns.MIME_TYPE, "application/pdf")
+                    put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/SUKAM")
+                }
+                val uri = context.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, contentValues)
+                if (uri != null) {
+                    context.contentResolver.openOutputStream(uri)?.use { outputStream ->
+                        result.file.inputStream().use { inputStream ->
+                            inputStream.copyTo(outputStream)
+                        }
+                    }
+                    Toast.makeText(context, "PDF saved to Downloads/SUKAM: ${result.fileName}", Toast.LENGTH_LONG).show()
+                    true
+                } else {
+                    saveToPublicDownloadsLegacy(context, result)
+                }
             } else {
-                Toast.makeText(context, "Document prepared in application storage.", Toast.LENGTH_SHORT).show()
-                false
+                saveToPublicDownloadsLegacy(context, result)
             }
         } catch (e: Exception) {
-            Toast.makeText(context, "Document saved to app documents: ${result.fileName}", Toast.LENGTH_SHORT).show()
-            false
+            e.printStackTrace()
+            // Fallback to internal documents directory
+            try {
+                val docsDir = context.getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS) ?: context.filesDir
+                val targetFile = File(docsDir, result.fileName)
+                result.file.copyTo(targetFile, overwrite = true)
+                Toast.makeText(context, "PDF saved to Documents: ${result.fileName}", Toast.LENGTH_LONG).show()
+                true
+            } catch (err: Exception) {
+                Toast.makeText(context, "Saved: ${result.fileName}", Toast.LENGTH_SHORT).show()
+                false
+            }
         }
+    }
+
+    private fun saveToPublicDownloadsLegacy(context: Context, result: PdfExportResult): Boolean {
+        val downloadsDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+        if (!downloadsDir.exists()) downloadsDir.mkdirs()
+        val targetFile = File(downloadsDir, result.fileName)
+        result.file!!.copyTo(targetFile, overwrite = true)
+        Toast.makeText(context, "PDF saved to Downloads: ${result.fileName}", Toast.LENGTH_LONG).show()
+        return true
     }
 
     fun shareSummary(context: Context, result: PdfExportResult) {
         try {
-            // Also copy to clipboard as an instant guarantee so user never loses data
             copySummaryTextSilent(context, result.formattedSummaryText)
 
             if (result.uri != null) {
                 val shareIntent = Intent(Intent.ACTION_SEND).apply {
                     type = "application/pdf"
                     putExtra(Intent.EXTRA_STREAM, result.uri)
-                    putExtra(Intent.EXTRA_SUBJECT, "MedPath Medical Profile Summary — Arun Kumar")
+                    putExtra(Intent.EXTRA_SUBJECT, "SUKAM Patient Clinical Summary — ${HealthDataManager.userProfile.value.name}")
                     putExtra(Intent.EXTRA_TEXT, result.formattedSummaryText)
                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 }
-                val chooser = Intent.createChooser(shareIntent, "Share Medical Profile PDF").apply {
+                val chooser = Intent.createChooser(shareIntent, "Share Medical Document PDF").apply {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 }
-                Toast.makeText(context, "Opening share options for Medical Profile PDF...", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, "Opening share options for Medical PDF...", Toast.LENGTH_SHORT).show()
                 context.startActivity(chooser)
             } else {
                 shareTextFallback(context, result.formattedSummaryText)
@@ -568,7 +607,8 @@ object PdfExporter {
                 }
                 context.startActivity(viewIntent)
             } catch (e: Exception) {
-                Toast.makeText(context, "PDF saved to app documents. No dedicated PDF reader found.", Toast.LENGTH_LONG).show()
+                copySummaryText(context, result.formattedSummaryText)
+                Toast.makeText(context, "PDF saved to Downloads. Document preview loaded below.", Toast.LENGTH_LONG).show()
             }
         } else {
             Toast.makeText(context, "PDF file generated and saved.", Toast.LENGTH_SHORT).show()
@@ -580,7 +620,7 @@ object PdfExporter {
             val sendIntent = Intent(Intent.ACTION_SEND).apply {
                 type = "text/plain"
                 putExtra(Intent.EXTRA_TEXT, text)
-                putExtra(Intent.EXTRA_SUBJECT, "MedPath Medical Profile Summary")
+                putExtra(Intent.EXTRA_SUBJECT, "SUKAM Medical Profile Summary")
             }
             val chooser = Intent.createChooser(sendIntent, "Share Clinical Summary").apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -595,14 +635,14 @@ object PdfExporter {
     private fun copySummaryTextSilent(context: Context, text: String) {
         try {
             val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-            val clip = ClipData.newPlainText("MedPath Medical Summary", text)
+            val clip = ClipData.newPlainText("SUKAM Medical Summary", text)
             clipboard.setPrimaryClip(clip)
         } catch (_: Exception) {}
     }
 
     fun copySummaryText(context: Context, text: String) {
         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        val clip = ClipData.newPlainText("MedPath Medical Summary", text)
+        val clip = ClipData.newPlainText("SUKAM Medical Summary", text)
         clipboard.setPrimaryClip(clip)
         Toast.makeText(context, "Clinical Summary copied to clipboard!", Toast.LENGTH_SHORT).show()
     }
@@ -617,27 +657,35 @@ fun PdfExportDialog(
     onOpenPdf: (() -> Unit)? = null,
     onDownload: (() -> Unit)? = null
 ) {
+    var showFullPreview by remember { mutableStateOf(false) }
+
     AlertDialog(
         onDismissRequest = onDismiss,
+        shape = com.example.ui.theme.ShapeDialog,
         icon = {
             Icon(
                 imageVector = Icons.Default.CheckCircle,
                 contentDescription = null,
                 tint = status_taken_green,
-                modifier = Modifier.size(42.dp)
+                modifier = Modifier.size(38.dp)
             )
         },
         title = {
             Text(
-                text = "Clinical PDF Ready",
+                text = "Patient Document Exported",
                 fontWeight = FontWeight.Bold,
                 style = MaterialTheme.typography.titleLarge
             )
         },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 Surface(
-                    shape = RoundedCornerShape(10.dp),
+                    shape = com.example.ui.theme.ShapeCard,
                     color = status_taken_bg,
                     border = BorderStroke(1.dp, status_taken_border),
                     modifier = Modifier.fillMaxWidth()
@@ -649,8 +697,8 @@ fun PdfExportDialog(
                         Icon(
                             Icons.Default.PictureAsPdf,
                             contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(28.dp)
+                            tint = androidx.compose.ui.graphics.Color(0xFFD32F2F),
+                            modifier = Modifier.size(32.dp)
                         )
                         Spacer(modifier = Modifier.width(10.dp))
                         Column {
@@ -660,7 +708,7 @@ fun PdfExportDialog(
                                 style = MaterialTheme.typography.bodyMedium
                             )
                             Text(
-                                text = "Size: ${if (result.fileSizeKb > 0) "${result.fileSizeKb} KB" else "Structured Document"} • Ready for Share & Download",
+                                text = "Size: ${if (result.fileSizeKb > 0) "${result.fileSizeKb} KB" else "Structured PDF"} • Verified Medical Format",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -668,53 +716,105 @@ fun PdfExportDialog(
                     }
                 }
 
+                // Document Content Preview Box
+                Surface(
+                    shape = com.example.ui.theme.ShapeCard,
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(10.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "CLINICAL DOCUMENT PREVIEW",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            TextButton(
+                                onClick = { showFullPreview = !showFullPreview },
+                                contentPadding = PaddingValues(0.dp)
+                            ) {
+                                Text(
+                                    if (showFullPreview) "Collapse" else "Expand Full Text",
+                                    style = MaterialTheme.typography.labelSmall
+                                )
+                            }
+                        }
+
+                        Text(
+                            text = if (showFullPreview) result.formattedSummaryText else result.formattedSummaryText.take(280) + "...\n[Tap Expand for entire clinical document]",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                }
+
                 Text(
-                    text = "The verified patient record has been compiled into a medical document. You can download it directly, share it with your doctor or family, or copy the clinical text.",
+                    text = "This PDF can be saved directly to your device storage, shared with your physician, or printed for hospital appointments.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         },
         confirmButton = {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (onDownload != null) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Button(
+                        onClick = onShare,
+                        modifier = Modifier.weight(1f),
+                        shape = com.example.ui.theme.ShapeButton
+                    ) {
+                        Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Share PDF", fontWeight = FontWeight.Bold)
+                    }
+
                     FilledTonalButton(
-                        onClick = onDownload,
-                        shape = RoundedCornerShape(8.dp)
+                        onClick = { onDownload?.invoke() },
+                        modifier = Modifier.weight(1f),
+                        shape = com.example.ui.theme.ShapeButton
                     ) {
                         Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("Download")
-                    }
-                } else if (onOpenPdf != null && result.uri != null) {
-                    FilledTonalButton(
-                        onClick = onOpenPdf,
-                        shape = RoundedCornerShape(8.dp)
-                    ) {
-                        Icon(Icons.Default.Visibility, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("Open PDF")
+                        Text("Save PDF")
                     }
                 }
-                Button(
-                    onClick = onShare,
-                    shape = RoundedCornerShape(8.dp)
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("Share PDF", fontWeight = FontWeight.Bold)
+                    OutlinedButton(
+                        onClick = onCopyText,
+                        modifier = Modifier.weight(1f),
+                        shape = com.example.ui.theme.ShapeButton
+                    ) {
+                        Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Copy Text")
+                    }
+
+                    TextButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.weight(0.6f)
+                    ) {
+                        Text("Close")
+                    }
                 }
             }
         },
-        dismissButton = {
-            OutlinedButton(
-                onClick = onCopyText,
-                shape = RoundedCornerShape(8.dp)
-            ) {
-                Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
-                Spacer(modifier = Modifier.width(4.dp))
-                Text("Copy Text")
-            }
-        }
+        dismissButton = null
     )
 }

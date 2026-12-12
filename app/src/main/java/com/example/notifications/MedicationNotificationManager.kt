@@ -18,9 +18,14 @@ object MedicationNotificationManager {
     const val CHANNEL_NAME = "Medication Schedule Reminders"
     const val CHANNEL_DESC = "Notifications to remind you to take prescribed medications on schedule."
 
-    const val ACTION_MEDICATION_ALARM = "com.example.medpath.ACTION_MEDICATION_ALARM"
-    const val ACTION_MARK_TAKEN = "com.example.medpath.ACTION_MARK_TAKEN"
-    const val ACTION_SNOOZE = "com.example.medpath.ACTION_SNOOZE"
+    const val ACTION_MEDICATION_ALARM = "com.example.sukam.ACTION_MEDICATION_ALARM"
+    const val ACTION_MARK_TAKEN = "com.example.sukam.ACTION_MARK_TAKEN"
+    const val ACTION_SNOOZE = "com.example.sukam.ACTION_SNOOZE"
+
+    // Legacy MedPath action constants preserved for queued alarms across upgrades
+    const val LEGACY_ACTION_MEDICATION_ALARM = "com.example.medpath.ACTION_MEDICATION_ALARM"
+    const val LEGACY_ACTION_MARK_TAKEN = "com.example.medpath.ACTION_MARK_TAKEN"
+    const val LEGACY_ACTION_SNOOZE = "com.example.medpath.ACTION_SNOOZE"
 
     const val EXTRA_MED_ID = "extra_med_id"
     const val EXTRA_MED_NAME = "extra_med_name"
@@ -179,7 +184,7 @@ object MedicationNotificationManager {
 
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_popup_reminder)
-            .setContentTitle("💊 Time to take $name ($dosage)")
+            .setContentTitle("SUKAM Reminder: Take $name ($dosage)")
             .setContentText("$instruction • Scheduled for $time")
             .setStyle(
                 NotificationCompat.BigTextStyle()
@@ -189,7 +194,7 @@ object MedicationNotificationManager {
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
             .setAutoCancel(true)
             .setContentIntent(contentPendingIntent)
-            .addAction(android.R.drawable.checkbox_on_background, "Mark Taken ✓", markTakenPendingIntent)
+            .addAction(android.R.drawable.checkbox_on_background, "Mark Taken", markTakenPendingIntent)
             .addAction(android.R.drawable.ic_menu_recent_history, "Snooze 15m", snoozePendingIntent)
             .build()
 

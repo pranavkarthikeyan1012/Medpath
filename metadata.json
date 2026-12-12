@@ -1,6 +1,6 @@
 {
-  "name": "MedPath",
-  "description": "Intelligent Healthcare Continuity & Care Navigation Platform",
+  "name": "SUKAM",
+  "description": "SUKAM (சுகம்) — Unified Digital Healthcare Platform for Tamil Nadu citizens: records, AI care guidance, medications, diet plans, and facility navigation.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

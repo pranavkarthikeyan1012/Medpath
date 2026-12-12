@@ -46,15 +46,15 @@ private val LightColorScheme = lightColorScheme(
 private val HighContrastColorScheme = lightColorScheme(
     primary = high_contrast_primary,
     onPrimary = high_contrast_onPrimary,
-    primaryContainer = Color(0xFFA7F3D0),
+    primaryContainer = Color(0xFFBAE6FD),
     onPrimaryContainer = Color(0xFF000000),
-    secondary = Color(0xFF004D40),
+    secondary = Color(0xFF004D56),
     onSecondary = Color(0xFFFFFFFF),
-    secondaryContainer = Color(0xFFDCFCE7),
+    secondaryContainer = Color(0xFFB2EBF2),
     onSecondaryContainer = Color(0xFF000000),
-    tertiary = Color(0xFF14532D),
+    tertiary = Color(0xFF0369A1),
     onTertiary = Color(0xFFFFFFFF),
-    tertiaryContainer = Color(0xFFBBF7D0),
+    tertiaryContainer = Color(0xFFE0F2FE),
     onTertiaryContainer = Color(0xFF000000),
     error = Color(0xFF991B1B),
     errorContainer = Color(0xFFFCA5A5),
@@ -98,6 +98,7 @@ fun MyApplicationTheme(
         MaterialTheme(
             colorScheme = colorScheme,
             typography = Typography,
+            shapes = MedPathShapes,
             content = content
         )
     }

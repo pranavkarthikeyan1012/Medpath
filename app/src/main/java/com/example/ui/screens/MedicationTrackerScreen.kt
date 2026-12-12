@@ -68,7 +68,7 @@ fun MedicationTrackerScreen(navController: NavController) {
         hasNotificationPermission = isGranted
         if (isGranted) {
             MedicationNotificationManager.scheduleAllReminders(context, medications)
-            Toast.makeText(context, "🔔 Local notifications active for your database schedule", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, "Local reminders active for your medication schedule", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -186,7 +186,7 @@ fun MedicationTrackerScreen(navController: NavController) {
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                                 ) {
                                     Text(
-                                        text = "🔥 5-Day Streak",
+                                        text = "5-Day Streak",
                                         style = MaterialTheme.typography.labelLarge,
                                         fontWeight = FontWeight.Bold,
                                         color = MaterialTheme.colorScheme.primary
@@ -326,7 +326,7 @@ fun MedicationTrackerScreen(navController: NavController) {
                                     } else {
                                         val testMed = medications.firstOrNull { !it.isTaken } ?: medications.first()
                                         MedicationNotificationManager.triggerTestNotification(context, testMed)
-                                        Toast.makeText(context, "🔔 Local notification triggered for ${testMed.name}!", Toast.LENGTH_LONG).show()
+                                        Toast.makeText(context, "Local reminder triggered for ${testMed.name}", Toast.LENGTH_LONG).show()
                                     }
                                 },
                                 modifier = Modifier.weight(1f).height(44.dp),
@@ -416,7 +416,7 @@ fun MedicationTrackerScreen(navController: NavController) {
                     },
                     onTestReminder = {
                         MedicationNotificationManager.triggerTestNotification(context, med)
-                        Toast.makeText(context, "🔔 Fired test alarm for ${med.name}", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, "Fired test alarm for ${med.name}", Toast.LENGTH_SHORT).show()
                     }
                 )
             }

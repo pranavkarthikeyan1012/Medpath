@@ -111,13 +111,16 @@ fun ProfileAnalysisScreen(navController: NavController) {
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Surface(
-                            shape = CircleShape,
+                            shape = ShapeIconBox,
                             color = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(44.dp)
                         ) {
                             Box(contentAlignment = Alignment.Center) {
+                                val initials = profile.name.trim().split(Regex("\\s+"))
+                                    .filter { it.isNotBlank() }.take(2)
+                                    .joinToString("") { it.first().uppercaseChar().toString() }.ifBlank { "SK" }
                                 Text(
-                                    text = "AK",
+                                    text = initials,
                                     fontWeight = FontWeight.Bold,
                                     color = Color.White,
                                     style = MaterialTheme.typography.titleMedium
@@ -183,11 +186,11 @@ fun ProfileAnalysisScreen(navController: NavController) {
                                 )
                             }
 
-                            // Score Circle
+                            // Score Badge
                             Surface(
-                                shape = CircleShape,
+                                shape = ShapeCard,
                                 color = MaterialTheme.colorScheme.primaryContainer,
-                                border = BorderStroke(2.dp, MaterialTheme.colorScheme.primary),
+                                border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary),
                                 modifier = Modifier.size(68.dp)
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
